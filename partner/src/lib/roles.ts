@@ -45,6 +45,7 @@ export const NAV: NavItem[] = [
   { key: "pperf", href: "/performance/", label: "My performance", icon: "◔", roles: PARTNER },
   { key: "pladder", href: "/ladder/", label: "Growth ladder", icon: "↗", roles: PARTNER },
   { key: "pagree", href: "/agreements/", label: "Agreement & certificate", icon: "✍", module: "agreements", roles: PARTNER },
+  { key: "pbiz", href: "/distributor/", label: "Distributor business", icon: "◈", roles: ["distributor"] },
   { key: "pnet", href: "/network/", label: "My network", icon: "⌘", module: "network", roles: ["distributor"] },
   { key: "poffers", href: "/offers/", label: "Offers & credit", icon: "✱", roles: PARTNER },
   { key: "pbrand", href: "/branding/", label: "Logo & bank details", icon: "❖", roles: PARTNER },

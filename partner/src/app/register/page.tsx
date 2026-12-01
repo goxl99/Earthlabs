@@ -48,6 +48,7 @@ export default function Register() {
     setMsg(null); setBusy(true);
     const ans: Record<string, string> = { address: f.addr, other_areas: f.area };
     const pin = parsePin(f.pin_lat ?? "", f.pin_lng ?? ""); if (pin) ans.map_pin = `${pin.lat},${pin.lng}`;
+    const ref = new URLSearchParams(location.search).get("ref"); if (ref) ans.referral = ref.trim().toUpperCase();   // distributor referral: EarthLabs still verifies and approves
     qs.forEach((q) => { ans[q[0]] = f["q_" + q[0]] ?? (q[2] === "yesno" ? "Yes" : q[2] === "excl" ? "Non-exclusive" : ""); });
     const { data, error } = await supabase.rpc("submit_application", { t: f.t, biz: f.biz, contact: f.contact, ph: f.ph, mail, st: "Gujarat", dist: f.dist, gst: f.gst, ans });
     setBusy(false);

@@ -24,7 +24,7 @@ type Inv = { doc_no: string | null; file_name: string | null; file_path: string 
 
 function Inner({ me }: { me: string }) {
   const [d, setD] = useState<Dash | null>(null); const [dealers, setDealers] = useState<Dealer[]>([]);
-  const [ords, setOrds] = useState<Ord[]>([]); const [ols, setOls] = useState<OL[]>([]); const [stock, setStock] = useState<St[]>([]); const [lv, setLv] = useState<Lv[]>([]); const [invs, setInvs] = useState<Inv[]>([]); const [dsps, setDsps] = useState<Dsp[]>([]); const [srep, setSrep] = useState<SRep[]>([]); const [mine, setMine] = useState<SRep[]>([]); const [cpos, setCpos] = useState<Record<string, CPos>>({}); const [contacts, setContacts] = useState<Record<string, { name: string; contact_name: string | null; email: string | null; phone: string | null }>>({}); const [refs, setRefs] = useState<Ref[]>([]); const [names, setNames] = useState<Record<string, string>>({}); const [recv, setRecv] = useState<{ sku: string; batch_ref: string; delta: number; note: string | null; order_id: string | null; at: string }[]>([]); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [ords, setOrds] = useState<Ord[]>([]); const [ols, setOls] = useState<OL[]>([]); const [stock, setStock] = useState<St[]>([]); const [lv, setLv] = useState<Lv[]>([]); const [invs, setInvs] = useState<Inv[]>([]); const [dsps, setDsps] = useState<Dsp[]>([]); const [srep, setSrep] = useState<SRep[]>([]); const [mine, setMine] = useState<SRep[]>([]); const [myOffers, setMyOffers] = useState<{ id: number; title: string; details: string; valid_to: string | null; active: boolean }[]>([]); const [cpos, setCpos] = useState<Record<string, CPos>>({}); const [contacts, setContacts] = useState<Record<string, { name: string; contact_name: string | null; email: string | null; phone: string | null }>>({}); const [refs, setRefs] = useState<Ref[]>([]); const [names, setNames] = useState<Record<string, string>>({}); const [recv, setRecv] = useState<{ sku: string; batch_ref: string; delta: number; note: string | null; order_id: string | null; at: string }[]>([]); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const load = useCallback(async () => {
     setD(((await supabase.rpc("distributor_dashboard")).data as Dash) ?? null);
     const ds = ((await supabase.rpc("my_network")).data as Dealer[]) ?? []; setDealers(ds);
@@ -37,6 +37,7 @@ function Inner({ me }: { me: string }) {
     setSrep(((await supabase.from("dealer_stock_reports").select("dealer_id,week_start,sku,sold_units,on_hand_units,submitted_at").order("week_start", { ascending: false }).limit(500)).data as SRep[]) ?? []);
     setMine(((await supabase.from("distributor_stock_reports").select("distributor_id,week_start,sku,sold_units,on_hand_units,submitted_at").eq("distributor_id", me).order("week_start", { ascending: false }).limit(200)).data as unknown as SRep[]) ?? []);
     setRecv(((await supabase.from("distributor_stock_moves").select("sku,batch_ref,delta,note,order_id,at").eq("distributor_id", me).eq("reason", "receipt").order("at", { ascending: false }).limit(50)).data as typeof recv) ?? []);
+    supabase.from("distributor_offers").select("id,title,details,valid_to,active").order("created_at", { ascending: false }).then(({ data }) => setMyOffers((data as typeof myOffers) ?? []));
     setCpos(Object.fromEntries(await Promise.all(ds.map(async (x) => [x.id, ((await supabase.rpc("dealer_credit_position", { dealer: x.id })).data as CPos) ?? null] as const))));
     setContacts(Object.fromEntries((((await supabase.rpc("my_dealer_contacts")).data as { id: string; name: string; contact_name: string | null; email: string | null; phone: string | null }[]) ?? []).map((c) => [c.id, c])));
     setRefs(((await supabase.from("dealer_referrals").select("id,business_name,contact_name,phone,email,state,district,status,token,created_at").eq("distributor_id", me).order("created_at", { ascending: false }).limit(100)).data as Ref[]) ?? []);
@@ -119,6 +120,17 @@ function Inner({ me }: { me: string }) {
     const { data, error } = await supabase.rpc("set_dealer_credit", { dealer: x.id, en: f.en === "Yes", lim: Number(f.lim || 0), days: Number(f.days || 0), opening: 0, deposit: 0, terms: f.terms || null });
     done(error, data === "Pending" ? "Saved. This limit needs EarthLabs approval before credit opens." : "Credit terms saved");
   }
+  async function saveOffer(o?: (typeof myOffers)[number], act?: boolean) {
+    let f: Record<string, string> | null = null;
+    if (act === undefined) {
+      f = await askForm(o ? "Edit offer" : "New offer for your dealers", [
+        { name: "ttl", label: "Offer title", required: true, value: o?.title ?? "" }, { name: "det", label: "Details (what the dealer gets, minimum order, etc.)", value: o?.details ?? "" }, { name: "until", label: "Valid until (optional, YYYY-MM-DD)", value: o?.valid_to ?? "" },
+      ], { ok: "Save offer", intro: "Your dealers see this on their Offers & credit screen. EarthLabs does not send it." });
+      if (!f) return;
+    }
+    const { error } = await supabase.rpc("save_distributor_offer", { oid: o?.id ?? null, ttl: f ? f.ttl : o!.title, det: f ? f.det : o!.details, until: (f ? f.until : o!.valid_to) || null, act: act ?? o?.active ?? true });
+    done(error, "Offer saved");
+  }
   async function blockCredit(x: Dealer, blocked: boolean) { const { error } = await supabase.rpc("set_dealer_credit_block", { dealer: x.id, blocked_: blocked }); done(error, blocked ? "Credit paused for this dealer" : "Credit resumed"); }
   async function remind(i: Inv) {
     const f = await askForm(`Payment reminder for ${i.id}`, [{ name: "note", label: "Message to the dealer (optional)" }], { ok: "Send reminder", intro: "The dealer sees this in the portal notifications (the bell). To e-mail the dealer too, your own mail app opens with the message ready, so it goes from your own e-mail ID, not from EarthLabs." });
@@ -179,6 +191,8 @@ function Inner({ me }: { me: string }) {
     <div className="card"><table><thead><tr><th>Dealer</th><th>Status</th><th>Orders (90 d)</th><th></th></tr></thead><tbody>
       {dealers.map((x) => <tr key={x.id}><td><b>{x.name}</b><div className="mini">{x.id} · {x.district}</div></td><td>{x.status}</td><td>{x.orders_90d}</td><td style={{ whiteSpace: "nowrap" }}><button className="btn sm" onClick={() => mailDealer(x.id, "", "")}>E-mail dealer</button> <button className="btn sm" onClick={() => ask(x)}>Ask EarthLabs</button></td></tr>)}
       {dealers.length === 0 && <tr><td colSpan={4}>No dealers are linked to you yet. Refer a dealer; EarthLabs verifies, approves and links them.</td></tr>}</tbody></table></div>
+    <h2>Your offers to dealers <button className="btn sm" onClick={() => saveOffer()}>New offer</button></h2><p className="sub">Offers you make to your own dealers. They appear on each dealer's Offers &amp; credit screen, next to EarthLabs offers.</p>
+    <div className="card">{myOffers.length === 0 ? <p>You have not made any offer yet.</p> : <table><thead><tr><th>Offer</th><th>Valid until</th><th>Status</th><th></th></tr></thead><tbody>{myOffers.map((o) => <tr key={o.id}><td><b>{o.title}</b><div className="mini">{o.details}</div></td><td>{o.valid_to ?? "Open"}</td><td>{o.active ? "Showing" : "Withdrawn"}</td><td style={{ whiteSpace: "nowrap" }}><button className="btn sm" onClick={() => saveOffer(o)}>Edit</button> <button className="btn sm" onClick={() => saveOffer(o, !o.active)}>{o.active ? "Withdraw" : "Show again"}</button></td></tr>)}</tbody></table>}</div>
     <h2>Dealer credit</h2><p className="sub">You decide whether each dealer gets credit, how much and for how many days. Dealers see these terms on their own Offers &amp; credit screen.</p>
     <div className="card"><table><thead><tr><th>Dealer</th><th>Credit</th><th className="n">Limit</th><th className="n">Days</th><th className="n">Outstanding</th><th className="n">Available</th><th></th></tr></thead><tbody>
       {dealers.map((x) => { const c = cpos[x.id]; return <tr key={x.id}><td><b>{x.name}</b><div className="mini">{x.id}</div></td><td>{!c ? "—" : c.blocked ? "Paused" : c.approval === "Pending" ? "Waiting for EarthLabs approval" : c.enabled ? "Open" : "No credit"}{c && c.overdue > 0 && <div className="mini" style={{ color: "#b3261e" }}>Overdue {inr(c.overdue)}</div>}</td><td className="n">{c?.enabled ? inr(c.limit) : "—"}</td><td className="n">{c?.enabled ? c.days : "—"}</td><td className="n">{c ? inr(c.outstanding) : "—"}</td><td className="n">{c?.enabled && !c.blocked ? inr(c.available) : "—"}</td>

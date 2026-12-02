@@ -3,11 +3,12 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Kpi, Msg } from "@/components/ui";
 import { inr } from "@/lib/orders";
+import type { ReactNode } from "react";
 
 type Pos = { distributor_id: string; enabled: boolean; blocked: boolean; approval: string | null; limit: number; days: number; outstanding: number; overdue: number; available: number; utilisation_pct: number };
 
 /** What a dealer who buys through a distributor sees: the distributor alone decides credit. */
-export default function DistributorCredit({ pid }: { pid: string }) {
+export default function DistributorCredit({ pid, offers }: { pid: string; offers?: ReactNode }) {
   const [pos, setPos] = useState<Pos | null>(null); const [terms, setTerms] = useState<string | null>(null); const [err, setErr] = useState("");
   useEffect(() => {
     supabase.rpc("dealer_credit_position", { dealer: pid }).then(({ data, error }) => { if (error) setErr(error.message); else setPos(data as Pos); });
@@ -15,9 +16,11 @@ export default function DistributorCredit({ pid }: { pid: string }) {
   }, [pid]);
   const status = !pos ? "…" : pos.blocked ? "Credit paused" : pos.approval === "Pending" ? "Waiting for approval" : pos.enabled ? "Credit open" : "No credit";
   return (<>
-    <h1>Credit from your distributor</h1>
-    <p className="sub">You buy through your distributor ({pos?.distributor_id ?? "…"}). Your distributor alone decides whether to give you credit, how much, and for how many days. EarthLabs does not set your credit or offers.</p>
+    <h1>Offers &amp; credit</h1>
+    <p className="sub">Offers from EarthLabs and from your distributor ({pos?.distributor_id ?? "…"}) show here. EarthLabs offers are applied automatically at checkout when your order qualifies. Your distributor alone decides whether to give you credit, how much, and for how many days.</p>
     {err && <Msg kind="bad">{err}</Msg>}
+    {offers}
+    <h2 style={{ marginTop: 18 }}>Credit from your distributor</h2>
     <div className="kpis"><Kpi label="Credit status" value={status} />{pos?.enabled && !pos.blocked ? <><Kpi label="Credit limit" value={inr(pos.limit)} /><Kpi label="Credit days" value={pos.days} /><Kpi label="Available" value={inr(pos.available)} /></> : null}<Kpi label="Outstanding" value={pos ? inr(pos.outstanding) : "…"} />{pos && pos.overdue > 0 ? <Kpi label="Overdue" value={inr(pos.overdue)} /> : null}</div>
     <div className="card" style={{ marginTop: 14 }}>
       {pos && !pos.enabled && !pos.blocked && <p>Your distributor has not opened credit for you. Pay as agreed with your distributor, usually before or at delivery.</p>}

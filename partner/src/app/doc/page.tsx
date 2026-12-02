@@ -22,6 +22,6 @@ function Inner() {
     });
   }, []);
   return (<>{err && <Msg kind="bad">{err}</Msg>}{!d && !err && <div className="card">Loading document…</div>}
-    {d && <><p className="no-print"><button className="btn pri" onClick={() => window.print()}>Print or save as PDF</button> <button className="btn" onClick={() => history.back()}>Back</button></p><TradeDoc d={d} /></>}</>);
+    {d && <><p className="no-print"><button className="btn pri" onClick={() => window.print()}>Print or save as PDF</button> <button className="btn" onClick={() => { if (window.history.length > 1) history.back(); else window.location.assign(new URL("../dashboard/", window.location.href).toString()); }}>Back</button></p><TradeDoc d={d} /></>}</>);
 }
 export default function Page() { return <Shell page="doc">{() => <Inner />}</Shell>; }

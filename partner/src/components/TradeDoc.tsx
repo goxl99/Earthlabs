@@ -6,10 +6,9 @@ import { qrSvg, verifyDocUrl } from "@/lib/qr";
 
 const n = (v: unknown) => Number(v ?? 0);
 const dt = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
-const m2 = (v: number) => "₹" + v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const m2 = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const stateCodes: Record<string, string> = { gujarat: "24", maharashtra: "27", rajasthan: "08", "madhya pradesh": "23", karnataka: "29", delhi: "07", "tamil nadu": "33", "uttar pradesh": "09" };
 const withCode = (s?: string | null, c?: string | null) => (s ? `${s}${c || stateCodes[s.toLowerCase()] ? ` (${c || stateCodes[s.toLowerCase()]})` : ""}` : "");
-const SIGN_LINE = "This is an electronically generated document. No signature is required.";
 
 /**
  * One constant corporate frame for every document: Tax Invoice, Proforma, Delivery Challan, Purchase Order and the vendor documents.
@@ -51,67 +50,79 @@ export default function TradeDoc({ d }: { d: Doc }) {
     : k === "rpo" ? ["This purchase order is released under the agreed rate and lead time. Dispatch follows the payment terms recorded against it.", "GST, where applicable, is charged extra on the supplier's tax invoice."]
     : k === "po" && dealerDoc ? ["This purchase order is a request to supply from your distributor stock, subject to availability and acceptance.", "Prices are the dealer landed prices. The final invoice may differ as agreed with the distributor, and never exceeds the printed MRP."]
     : k === "po" ? ["This purchase order is a request to supply, subject to stock, payment verification and the signed partner agreement.", `${pct}% GST applies as per HSN. ${intra ? "Intra-state supply." : "Inter-state supply."}`]
+    : k === "invoice" ? [
+      dealerDoc ? "Goods are not to be sold above the MRP printed against each item." : "Goods once sold will not be taken back except for manufacturing defects reported within 7 days.",
+      dealerDoc ? "Interest may be charged on overdue payments as agreed between the supplier and the buyer." : "Interest may be charged on overdue payments as agreed.",
+      dealerDoc ? "Subject to the jurisdiction of the supplier's city." : "Subject to Vadodara jurisdiction.",
+      dealerDoc ? `Payment terms as agreed between the supplier and the buyer${x.due_on ? `; due ${dt(x.due_on)}` : ""}. Delivery timeline and freight as mutually agreed.` : d.credit_days > 0 ? `Payment due ${d.credit_days} days from the invoice date. Delivery timeline and freight as mutually agreed.` : "Payment received before dispatch under pay-and-carry unless a balance is shown. Delivery timeline and freight as mutually agreed."]
     : [k === "proforma" ? "This is a proforma invoice. It is not a demand for payment under GST; the tax invoice is issued when the goods are dispatched." : `This invoice is issued against order ${String(x.order_id)}.`,
       intra ? `CGST @ ${pct / 2}% + SGST @ ${pct / 2}% charged. Intra-state supply (${issuer.state || "Gujarat"} to ${other.state || issuer.state || "Gujarat"}).` : `IGST @ ${pct}% charged. Inter-state supply.`,
-      k === "invoice" ? (dealerDoc ? `Payment terms as agreed between the supplier and the buyer${x.due_on ? `; due ${dt(x.due_on)}` : ""}. Goods are not to be sold above the MRP printed against each item.` : d.credit_days > 0 ? `Payment due ${d.credit_days} days from the invoice date.` : "Payment received before dispatch under pay-and-carry unless a balance is shown.") : "Payment terms, delivery timeline and freight as mutually agreed."];
-  noteLines.push(SIGN_LINE);
+      "Payment terms, delivery timeline and freight as mutually agreed."];
+  const signBlocks = k === "po" || (dealerDoc && challan);
   const showMrp = dealerDoc && k === "invoice";
   const splitCols = k === "invoice";                // GST invoices split CGST/SGST per line; orders show one GST amount
-  const cols = vendorDoc ? (dispatchNote ? 4 : 6) : challan ? 5 : splitCols ? (intra ? 10 : 9) + (showMrp ? 1 : 0) : 9;
+  const cols = vendorDoc ? (dispatchNote ? 4 : 6) : challan ? 5 : splitCols ? (intra ? 9 : 8) + (showMrp ? 1 : 0) : 9;
+  const billLabel = dispatchNote ? "CONSIGNEE" : fromPartner || k === "rpo" ? "SUPPLIER" : challan ? "SHIP TO" : "BILL TO";
+  const deliverTo = fromPartner || k === "rpo" ? [issuer.legal_name, issuer.address].filter(Boolean).join(", ") : "Same as billing address";
+  const det: [string, string][] = [[numberLabel(d.kind), number], ["Date", dt(x.date)]];
+  if (k === "invoice" || k === "po" || challan) det.push(["Order no.", String(x.order_id ?? "")]);
+  if (ref && k !== "invoice") det.push(["Reference", ref.replace(/^Order /, "")]);
+  if (challan && x.source_challan_no) det.push(["EarthLabs challan", String(x.source_challan_no)]);
+  if (k === "invoice" && x.challan_no) det.push(["Challan", String(x.challan_no)]);
+  if (x.vehicle || x.lr_no) det.push(["Vehicle / LR", [x.vehicle, x.lr_no].filter(Boolean).join(" / ")]);
+  if ((k === "po" || k === "rpo") && x.eta_from) det.push(["Expected", x.eta_to && x.eta_to !== x.eta_from ? `${dt(x.eta_from)} to ${dt(x.eta_to)}` : dt(x.eta_from)]);
+  if (dealerDoc && k === "invoice" && x.due_on) det.push(["Due date", dt(x.due_on)]);
+  if (!vendorDoc) det.push(["Place of supply", withCode(supply || other.state)]);
+  const rows = d.lines.map((l) => { const base = k === "invoice" ? l.amount : l.amount * (taxable / Math.max(n(x.taxable), 1)); const t = Math.round(base * pct) / 100; return { l, base, t }; });
+  const sum = rows.reduce((a, r) => ({ u: a.u + n(r.l.units), b: a.b + r.base, t: a.t + r.t }), { u: 0, b: 0, t: 0 });
+  const priced = !vendorDoc && !challan;
   return (
-    <article className="tdoc" aria-label={title} style={{ ["--tt" as string]: colour, ["--tl" as string]: `color-mix(in srgb, ${colour} 11%, #ffffff)` }}>
-      <div className="tdoc-bar" />
+    <article className="tdoc" aria-label={title} style={{ ["--tt" as string]: colour, ["--tl" as string]: `color-mix(in srgb, ${colour} 9%, #ffffff)` }}>
       <div className="tdoc-pad">
         <header className="tdoc-head">
-          <div className="tdoc-logo">{issuer.logo ? <img src={issuer.logo} alt={issuer.legal_name || "Logo"} /> : <div className="tdoc-logo-name">{issuer.legal_name}</div>}{settled && <div className="tdoc-stamp">PAID</div>}</div>
-          <div className="tdoc-title"><h1>{title}</h1>
-            <table><tbody>
-              <tr><td>{numberLabel(d.kind)}</td><td><b>{number}</b></td></tr>
-              <tr><td>Date</td><td><b>{dt(x.date)}</b></td></tr>
-              {ref && <tr><td>Reference</td><td><b>{ref}</b></td></tr>}
-              {challan && <><tr><td>Order</td><td><b>{String(x.order_id)}</b></td></tr><tr><td>Vehicle / LR</td><td><b>{[x.vehicle, x.lr_no].filter(Boolean).join(" / ") || "—"}</b></td></tr></>}
-              {k === "invoice" && (x.vehicle || x.lr_no) && <tr><td>Vehicle / LR</td><td><b>{[x.vehicle, x.lr_no].filter(Boolean).join(" / ")}</b></td></tr>}
-              {(k === "po" || k === "rpo") && x.eta_from && <tr><td>Expected</td><td><b>{x.eta_to && x.eta_to !== x.eta_from ? `${dt(x.eta_from)} to ${dt(x.eta_to)}` : dt(x.eta_from)}</b></td></tr>}
-            </tbody></table></div>
+          <div className="tdoc-logo">{issuer.logo ? <img src={issuer.logo} alt={issuer.legal_name || "Logo"} /> : null}{settled && <div className="tdoc-stamp">PAID</div>}</div>
+          <div className="tdoc-co"><h2>{issuer.legal_name}</h2>
+            <div>{issuer.address}</div>
+            {(issuer.gstin || issuer.pan) && <div>{issuer.gstin ? `GSTIN ${issuer.gstin}` : ""}{issuer.gstin && issuer.pan ? "   |   " : ""}{issuer.pan ? `PAN ${issuer.pan}` : ""}</div>}
+            {issuer.email && <div>{issuer.email}</div>}</div>
+          <div className="tdoc-title"><h1>{title.toUpperCase()}</h1>{k === "invoice" && <div className="tdoc-orig">ORIGINAL FOR RECIPIENT</div>}</div>
         </header>
-        <section className="tdoc-parties">
-          <div className="tdoc-card"><h3>{dispatchNote ? "Dispatched By" : fromPartner ? "Ordered By" : k === "rpo" ? "Ordered By" : "Billed By"}</h3><b>{issuer.legal_name}</b><div>{issuer.address}</div>
-            <div>{issuer.gstin ? `GSTIN: ${issuer.gstin}` : ""}{issuer.pan ? `  ·  PAN: ${issuer.pan}` : ""}</div>{issuer.state && <div>State: {withCode(issuer.state, issuer.state_code)}</div>}{issuer.email && <div>Email: {issuer.email}</div>}</div>
-          <div className="tdoc-card"><h3>{dispatchNote ? "Consignee" : fromPartner ? "Supplier" : k === "rpo" ? "Supplier" : challan ? "Shipped To" : "Billed To"}</h3><b>{other.legal_name}</b><div>{other.address}</div>
-            <div>{other.gstin ? `GSTIN: ${other.gstin}` : ""}</div>{other.state && <div>State: {withCode(other.state, other.state_code)}</div>}{other.email && <div>Email: {other.email}</div>}</div>
+        <section className="tdoc-boxes">
+          <div><h3>{billLabel}</h3><div className="tdoc-bx"><b>{other.legal_name}</b>{other.address && <div>{other.address}</div>}{other.gstin && <div>GSTIN: {other.gstin}</div>}{other.state && <div>State: {withCode(other.state, other.state_code)}</div>}{other.email && <div>Email: {other.email}</div>}</div></div>
+          <div><h3>DELIVER TO</h3><div className="tdoc-bx">{deliverTo}</div></div>
+          <div><h3>DOCUMENT DETAILS</h3><div className="tdoc-bx">{det.map(([a, b]) => <div key={a}>{a}: {b}</div>)}</div></div>
         </section>
-        {!vendorDoc && <section className="tdoc-supply"><div><b>Country of Supply:</b> India</div><div><b>Place of Supply:</b> {withCode(supply || other.state)}</div></section>}
-        <table className={"tdoc-lines" + (splitCols ? " dense" : "")}><thead><tr><th>#</th><th>Item</th>
-          {vendorDoc ? <><th>Unit</th><th>Qty</th>{!dispatchNote && <><th>Rate</th><th>Amount</th></>}</> : <><th>HSN</th>{k === "invoice" && <th>GST</th>}{k !== "invoice" && <th>Cartons</th>}<th>Qty</th>{!challan && <><th>Rate</th>{showMrp && <th>MRP</th>}<th>Taxable</th>{splitCols ? (intra ? <><th>CGST</th><th>SGST</th></> : <th>IGST</th>) : <><th>GST {pct}%</th></>}<th>Total</th></>}</>}</tr></thead>
-          <tbody>{d.lines.map((l, i) => {
-            if (vendorDoc) return <tr key={l.sku}><td>{i + 1}.</td><td>{l.name}</td><td>{l.unit || "—"}</td><td>{l.units}</td>{!dispatchNote && <><td>{m2(l.unit_price)}</td><td>{m2(l.amount)}</td></>}</tr>;
-            const base = k === "invoice" ? l.amount : l.amount * (taxable / Math.max(n(x.taxable), 1)); const t = Math.round(base * pct) / 100;
-            return <tr key={l.sku}><td>{i + 1}.</td><td>{l.name}</td><td>{l.hsn ?? "340130"}</td>{k === "invoice" && <td>{pct}%</td>}{k !== "invoice" && <td>{l.cartons ?? ""}</td>}<td>{l.units}</td>
-              {!challan && <><td>{m2(l.unit_price)}</td>{showMrp && <td>{l.mrp ? m2(l.mrp) : ""}</td>}<td>{m2(base)}</td>{splitCols ? (intra ? <><td>{m2(t / 2)}</td><td>{m2(t / 2)}</td></> : <td>{m2(t)}</td>) : <td>{m2(t)}</td>}<td>{m2(base + t)}</td></>}</tr>;
-          })}{d.lines.length === 0 && <tr><td colSpan={cols}>No lines.</td></tr>}</tbody></table>
+        <table className="tdoc-lines"><thead><tr><th>#</th><th>{vendorDoc || challan ? "Item" : "Description of goods"}</th>
+          {vendorDoc ? <><th>Unit</th><th>Qty</th>{!dispatchNote && <><th>Rate</th><th>Amount</th></>}</> : <><th>HSN</th>{k !== "invoice" && <th>Cartons</th>}<th>Qty</th>{!challan && <><th>Rate</th>{showMrp && <th>MRP</th>}<th>Taxable value</th>{splitCols ? (intra ? <><th>CGST</th><th>SGST</th></> : <th>IGST</th>) : <th>GST {pct}%</th>}<th>Total</th></>}</>}</tr></thead>
+          <tbody>{rows.map(({ l, base, t }, i) => {
+            if (vendorDoc) return <tr key={l.sku}><td>{i + 1}</td><td>{l.name}</td><td>{l.unit || "—"}</td><td>{l.units}</td>{!dispatchNote && <><td>{m2(l.unit_price)}</td><td>{m2(l.amount)}</td></>}</tr>;
+            const tx = (amt: number, r: number) => (splitCols ? <td><div>{r}%</div><div>{m2(amt)}</div></td> : <td>{m2(amt)}</td>);
+            return <tr key={l.sku}><td>{i + 1}</td><td>{l.name}</td><td>{l.hsn ?? "340130"}</td>{k !== "invoice" && <td>{l.cartons ?? ""}</td>}<td>{l.units}</td>
+              {!challan && <><td>{m2(l.unit_price)}</td>{showMrp && <td>{l.mrp ? m2(l.mrp) : ""}</td>}<td>{m2(base)}</td>{splitCols ? (intra ? <>{tx(t / 2, pct / 2)}{tx(t / 2, pct / 2)}</> : tx(t, pct)) : <td>{m2(t)}</td>}<td><b>{m2(base + t)}</b></td></>}</tr>;
+          })}{d.lines.length === 0 && <tr><td colSpan={cols}>No lines.</td></tr>}
+            {d.lines.length > 0 && !vendorDoc && <tr className="tdoc-tot"><td /><td>Total</td><td />{k !== "invoice" && <td />}<td>{sum.u}</td>{priced && <><td />{showMrp && <td />}<td>{m2(sum.b)}</td>{splitCols ? (intra ? <><td>{m2(sum.t / 2)}</td><td>{m2(sum.t / 2)}</td></> : <td>{m2(sum.t)}</td>) : <td>{m2(sum.t)}</td>}<td>{m2(sum.b + sum.t)}</td></>}</tr>}</tbody></table>
         {!noPrices && <section className="tdoc-sum">
-          <div className="tdoc-words"><b>Total (in words) :</b><div>{rupeesInWords(total).replace(/^Rupees /, "").replace(/ Only$/, "").toUpperCase()} RUPEES ONLY</div>
-            {!fromPartner && !vendorDoc && Array.isArray(x.applied) && x.applied.length > 0 && <div className="tdoc-sub">Schemes applied: {(x.applied as { name?: string }[]).map((a) => a.name).join(", ")}</div>}</div>
+          <div className="tdoc-words"><h3>AMOUNT IN WORDS</h3><b>{rupeesInWords(total)}</b>
+            {!fromPartner && !vendorDoc && Array.isArray(x.applied) && x.applied.length > 0 && <div className="tdoc-sub">Schemes applied: {(x.applied as { name?: string }[]).map((a) => a.name).join(", ")}</div>}
+            {(!fromPartner && !challan && !vendorDoc && (bank.account_no || bank.bank)) && <><h3 style={{ marginTop: 16 }}>BANK DETAILS</h3><div>Account name: {bank.account_name}</div><div>Bank: {bank.bank}</div><div>Account no.: {bank.account_no}</div><div>IFSC: {bank.ifsc}</div></>}</div>
           <table><tbody>
             {vendorDoc ? <tr><td>Order value (before GST)</td><td>{m2(total)}</td></tr> : <>
-              <tr><td>Taxable Amount</td><td>{m2(taxable)}</td></tr>
-              {intra ? <><tr><td>CGST @ {pct / 2}%</td><td>{m2(k === "invoice" ? n(x.cgst) : half)}</td></tr><tr><td>SGST @ {pct / 2}%</td><td>{m2(k === "invoice" ? n(x.sgst) : half)}</td></tr></> : <tr><td>IGST @ {pct}%</td><td>{m2(tax)}</td></tr>}</>}
-            <tr className="tdoc-total"><td>Total (INR)</td><td>{m2(total)}</td></tr>
-            {k === "invoice" && <><tr><td>Amount received</td><td>{m2(paid)}</td></tr><tr className="tdoc-due"><td>Balance due</td><td>{m2(balance)}</td></tr></>}</tbody></table>
+              <tr><td>Taxable value</td><td>{m2(taxable)}</td></tr>
+              {intra ? <><tr><td>CGST</td><td>{m2(k === "invoice" ? n(x.cgst) : half)}</td></tr><tr><td>SGST</td><td>{m2(k === "invoice" ? n(x.sgst) : half)}</td></tr></> : <tr><td>IGST</td><td>{m2(tax)}</td></tr>}</>}
+            <tr className="tdoc-total"><td>GRAND TOTAL (Rs.)</td><td>{m2(total)}</td></tr>
+            {k === "invoice" && paid > 0 && <><tr><td>Amount received</td><td>{m2(paid)}</td></tr><tr className="tdoc-due"><td>Balance due</td><td>{m2(balance)}</td></tr></>}</tbody></table>
         </section>}
-        {challan && !dealerDoc && <section className="tdoc-card tdoc-qc"><h3>Batch &amp; QA/QC</h3>
+        {challan && !dealerDoc && <section className="tdoc-qc"><h3>BATCH &amp; QA/QC</h3>
           {d.qc ? <div className="tdoc-bank"><div><span>BATCH CODE</span><b>{d.qc.batch_ref}</b></div><div><span>QA/QC STATUS</span><b>{(d.qc.qc_status || "").toUpperCase()}</b></div><div><span>PRODUCT</span><b>{d.qc.product}</b></div><div><span>BATCH SIZE</span><b>{d.qc.qty} L</b></div></div>
             : <div>{x.batch_ref ? `Batch ${String(x.batch_ref)}: QA/QC status not yet synced from the Batch system.` : "No batch recorded on this dispatch."}</div>}</section>}
-        {k === "invoice" && x.challan_no && <p className="tdoc-sub">Delivery challan {String(x.challan_no)}</p>}
-        {(!fromPartner && !challan && !vendorDoc && (bank.account_no || bank.bank)) && <section className="tdoc-card tdoc-bankc"><h3>Bank Details</h3>
-          <div className="tdoc-bank"><div><span>ACCOUNT NAME</span><b>{bank.account_name}</b></div><div><span>BANK</span><b>{bank.bank}</b></div><div><span>ACCOUNT NO.</span><b>{bank.account_no}</b></div><div><span>IFSC CODE</span><b>{bank.ifsc}</b></div></div></section>}
-        {(k === "po" || dealerDoc && challan) && <section className="tdoc-sign"><div className="tdoc-card"><h3>{k === "po" ? "Delivery & terms" : "Received by"}</h3>
-          {k === "po" ? <><div><b>Deliver to:</b> {issuer.legal_name}, {issuer.address}</div><div><b>Payment terms:</b> As agreed with the supplier</div>{x.eta_from && <div><b>Needed by:</b> {dt(x.eta_from)}</div>}</> : <><div>Name and signature of receiver</div><div className="tdoc-line" /><div>Date and stamp</div></>}</div>
-          <div className="tdoc-card"><h3>For {issuer.legal_name}</h3><div className="tdoc-line" /><div>Authorised signatory</div></div></section>}
-        <section className="tdoc-notes"><h3>Terms &amp; Notes</h3><ul>{noteLines.map((t, i) => <li key={i}>{t}</li>)}</ul></section>
-        {qr && <section className="tdoc-verify"><div dangerouslySetInnerHTML={{ __html: qr }} /><div className="tdoc-verify-cap">Scan to verify {number} with EarthLabs</div></section>}
+        {signBlocks && <section className="tdoc-sign"><div><h3>{k === "po" ? "DELIVERY & TERMS" : "RECEIVED BY"}</h3><div className="tdoc-bx">
+          {k === "po" ? <><div><b>Deliver to:</b> {issuer.legal_name}, {issuer.address}</div><div><b>Payment terms:</b> As agreed with the supplier</div>{x.eta_from && <div><b>Needed by:</b> {dt(x.eta_from)}</div>}</> : <><div>Name and signature of receiver</div><div className="tdoc-line" /><div>Date and stamp</div></>}</div></div>
+          <div><h3>FOR {String(issuer.legal_name).toUpperCase()}</h3><div className="tdoc-bx"><div className="tdoc-line" /><div>Authorised signatory</div></div></div></section>}
+        <section className="tdoc-terms"><div><h3>TERMS &amp; CONDITIONS</h3><ol>{noteLines.map((t, i) => <li key={i}>{t}</li>)}</ol>
+          {!signBlocks && <p className="tdoc-italic">This is a computer-generated document and does not require a signature.</p>}</div>
+          {qr && <div className="tdoc-verify"><div dangerouslySetInnerHTML={{ __html: qr }} /><div className="tdoc-verify-cap">Scan to verify {number}</div></div>}</section>
       </div>
-      <footer className="tdoc-foot">{issuer.legal_name}  ·  {String(issuer.address || "").split(",").slice(-3, -1).join(",").trim()}{issuer.gstin ? `  ·  GSTIN: ${issuer.gstin}` : ""}{issuer.email ? `  ·  ${issuer.email}` : ""}</footer>
+      <footer className="tdoc-foot"><span>{number} | {signBlocks ? issuer.legal_name : "Computer generated document, no signature required"}</span><span>{[issuer.gstin && `GSTIN ${issuer.gstin}`, issuer.email].filter(Boolean).join("  ·  ")}</span></footer>
     </article>
   );
 }

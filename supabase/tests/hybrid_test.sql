@@ -106,7 +106,8 @@ do $$ begin
   assert (select on_hand from distributor_stock where distributor_id = 'ELP-DST-0090' and sku = 'S1' and batch_ref = 'BATCH-H1') = 410, 'stock reduces by what was dispatched';
 end $$;
 select pg_temp.fails(format($q$select dispatch_dealer_order(%L, '[{"sku":"S1","units":51,"batch_ref":"BATCH-H1"}]', 'v', 't', 'd', 'l')$q$, :'dord'), 'only 50 are pending');
-select dispatch_dealer_order(:'dord', '[{"sku":"S1","units":50,"batch_ref":"BATCH-H1"}]', 'GJ03 AA 1', 'Own van', 'Ravi', 'LR-B') as ch2 \gset
+select dispatch_dealer_order(:'dord', '[{"sku":"S1","units":50,"batch_ref":"BATCH-H1"}]', 'GJ03 AA 1', 'Own van', 'Ravi', 'LR-B', 'EL-CH-77', 'MY-CH-5') as ch2 \gset
+select 1 / (case when source_challan_no = 'EL-CH-77' and doc_no = 'MY-CH-5' then 1 else 0 end) as both_challan_numbers_stored from dealer_dispatches where id = :'ch2';
 do $$ begin assert (select status from dealer_orders where id = current_setting('t.dord')) = 'Dispatched', 'all units dispatched'; end $$;
 reset role;
 

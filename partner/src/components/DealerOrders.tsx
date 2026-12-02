@@ -10,7 +10,7 @@ import { notify, askForm } from "@/lib/dialog";
 type Item = { sku: string; name: string; pack_size: number; moq: number; mrp: number; price: number };
 type DO = { id: string; status: string; total: number; order_source: string; created_at: string; note: string | null };
 type L = { order_id: string; sku: string; units: number; unit_price: number; amount: number; dispatched_units: number };
-type D = { file_path: string | null; doc_no: string | null; id: string; order_id: string; vehicle: string | null; lr_no: string | null; dispatched_at: string; delivered_at: string | null };
+type D = { source_challan_no: string | null; file_path: string | null; doc_no: string | null; id: string; order_id: string; vehicle: string | null; lr_no: string | null; dispatched_at: string; delivered_at: string | null };
 type SR = { week_start: string; sku: string; sold_units: number; on_hand_units: number; submitted_at: string };
 type Ev = { at: string; status: string; note: string | null };
 type Inv = { file_path: string | null; doc_no: string | null; id: string; order_id: string; due_on: string; total: number; paid: number; status: string; dealer_marked_on: string | null };
@@ -39,7 +39,7 @@ export default function DealerOrders() {
   async function show(id: string) {
     if (open === id) { setOpen(null); return; } setOpen(id);
     setLines(((await supabase.from("dealer_order_lines").select("order_id,sku,units,unit_price,amount,dispatched_units").eq("order_id", id)).data as L[]) ?? []);
-    setDsp(((await supabase.from("dealer_dispatches").select("id,order_id,vehicle,lr_no,dispatched_at,delivered_at,doc_no,file_path").eq("order_id", id).order("dispatched_at")).data as D[]) ?? []);
+    setDsp(((await supabase.from("dealer_dispatches").select("id,order_id,vehicle,lr_no,dispatched_at,delivered_at,doc_no,source_challan_no,file_path").eq("order_id", id).order("dispatched_at")).data as D[]) ?? []);
     setEv(((await supabase.from("dealer_order_events").select("at,status,note").eq("order_id", id).order("at")).data as Ev[]) ?? []);
   }
   async function act(fn: string, args: Record<string, unknown>, ok: string) { const { error } = await supabase.rpc(fn, args); setMsg({ ok: !error, t: error ? error.message : ok }); load(); if (open) setOpen(null); }
@@ -71,7 +71,7 @@ export default function DealerOrders() {
     <h2>Order history</h2><div className="card"><table><thead><tr><th>Order</th><th>Placed</th><th>Total incl. GST</th><th>Status</th></tr></thead><tbody>
       {orders.map((o) => { const inv = invs.find((i) => i.order_id === o.id); return (<><tr key={o.id}><td><a href="#" onClick={(e) => { e.preventDefault(); show(o.id); }}>{o.id}</a><div className="mini">{sourceLabel(o.order_source)} · <Link href={`/doc/?k=dpo&id=${encodeURIComponent(o.id)}`} target="_blank" rel="noopener">Purchase order</Link></div></td><td>{when(o.created_at)}</td><td>{inr(o.total)}{inv && <div className="mini">Invoice {inv.doc_no || inv.id} · {inv.status}{inv.id && <> · <Link href={`/doc/?k=dinvoice&id=${encodeURIComponent(inv.id)}`} target="_blank" rel="noopener">View invoice</Link></>}{inv.file_path && <> · <a href="#" onClick={(e) => { e.preventDefault(); openDoc(inv.file_path); }}>Distributor's copy</a></>}</div>}</td><td>{o.status}{o.status === "Submitted" && <> <button className="btn sm" onClick={() => act("dealer_order_action", { oid: o.id, act: "cancel", why: "Cancelled by dealer" }, "Order cancelled")}>Cancel</button></>}</td></tr>
         {open === o.id && <tr key={o.id + "d"}><td colSpan={4}><table><tbody>{lines.map((l) => <tr key={l.sku}><td>{l.sku}</td><td>{l.units} units</td><td>{inr(l.unit_price)} / unit</td><td>{inr(l.amount)}</td><td>Dispatched {l.dispatched_units} · pending {pendingUnits(l.units, l.dispatched_units)}</td></tr>)}</tbody></table>
-          {dsp.map((d) => <p key={d.id}>Challan {d.id}{d.vehicle ? ` · ${d.vehicle}` : ""}{d.lr_no ? ` · LR ${d.lr_no}` : ""}<> · <Link href={`/doc/?k=dchallan&id=${encodeURIComponent(d.id)}`} target="_blank" rel="noopener">View challan</Link></>{d.file_path && <> · <a href="#" onClick={(e) => { e.preventDefault(); openDoc(d.file_path); }}>Distributor's copy</a></>} · {when(d.dispatched_at)} · {d.delivered_at ? `delivered ${when(d.delivered_at)}` : <button className="btn sm" onClick={() => act("confirm_dealer_delivery", { did: d.id }, "Delivery confirmed")}>I received this</button>}</p>)}
+          {dsp.map((d) => <p key={d.id}>Challan {d.doc_no || d.id}{d.source_challan_no ? ` · EarthLabs challan ${d.source_challan_no}` : ""}{d.vehicle ? ` · ${d.vehicle}` : ""}{d.lr_no ? ` · LR ${d.lr_no}` : ""}<> · <Link href={`/doc/?k=dchallan&id=${encodeURIComponent(d.id)}`} target="_blank" rel="noopener">View challan</Link></>{d.file_path && <> · <a href="#" onClick={(e) => { e.preventDefault(); openDoc(d.file_path); }}>Distributor's copy</a></>} · {when(d.dispatched_at)} · {d.delivered_at ? `delivered ${when(d.delivered_at)}` : <button className="btn sm" onClick={() => act("confirm_dealer_delivery", { did: d.id }, "Delivery confirmed")}>I received this</button>}</p>)}
           <ul>{ev.map((e, i) => <li key={i}>{when(e.at)} · {e.status}{e.note ? ` · ${e.note}` : ""}</li>)}</ul></td></tr>}</>); })}
       {orders.length === 0 && <tr><td colSpan={4}>No orders yet.</td></tr>}</tbody></table></div></>);
 }

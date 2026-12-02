@@ -20,10 +20,15 @@ update profiles set role='dealer', active=true, partner_id='ELP-DLR-0005' where 
 update schemes set active=false, disclosed=false;
 
 -- ===== Catalogue rules =====
-select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
+-- SKUs only arrive from Batch Management (an approved proposal inserts them); even Super Admin cannot add one by hand.
+reset role;
 select pg_temp.fails($q$insert into skus(sku,name,category,mrp,pack_size,status,slab) values ('N1','New sachet','5g',10,100,'active',0)$q$, 'Set a margin for DST');
 insert into margin_slabs values ('DST',0,18);
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
+select pg_temp.fails($q$insert into skus(sku,name,category,mrp,pack_size,status,slab) values ('N1','New sachet','5g',10,100,'active',0)$q$, 'row-level security');
+reset role;
 insert into skus(sku,name,category,mrp,pack_size,status,slab) values ('N1','New sachet','5g',10,100,'active',0);
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
 do $$ begin assert (select count(*) from stock where sku='N1')=1, 'a stock row exists for every new SKU'; end $$;
 select set_sku_status('N1','retired');
 do $$ begin assert (select status from skus where sku='N1')='retired', 'SKU retired'; end $$;

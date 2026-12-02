@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { Msg } from "@/components/ui";
 import { inr } from "@/lib/orders";
 import type { Role } from "@/lib/roles";
+import { latestByProduct, soldByProduct } from "@/lib/stockReport";
 import { askForm, askConfirm, askReason } from "@/lib/dialog";
 
 type N = { id: string; name: string; type_code: string; district: string; status: string; orders_90d: number; billed_90d: number; last_score: number | null };
@@ -24,16 +25,17 @@ function Own() {
 function Staff({ isSuper }: { isSuper: boolean }) {
   const [ps, setPs] = useState<P[]>([]); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null); const [q, setQ] = useState("");
   const load = useCallback(async () => { setPs(((await supabase.from("partners").select("id,name,type_code,district,parent_id").eq("status", "Active").order("name").limit(500)).data as P[]) ?? []); }, []);
-  const [dr, setDr] = useState<R[]>([]); const [sr, setSr] = useState<R[]>([]);
+  const [nm, setNm] = useState<Record<string, string>>({}); const [dr, setDr] = useState<R[]>([]); const [sr, setSr] = useState<R[]>([]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
+    supabase.from("skus").select("sku,name").limit(500).then(({ data }) => setNm(Object.fromEntries(((data ?? []) as { sku: string; name: string }[]).map((k) => [k.sku, k.name]))));
     supabase.from("dealer_stock_reports").select("dealer_id,week_start,sku,sold_units,on_hand_units,submitted_at").order("week_start", { ascending: false }).limit(3000).then(({ data }) => setDr(((data ?? []) as unknown as (R & { dealer_id: string })[]).map((r) => ({ ...r, id: r.dealer_id }))));
     supabase.from("distributor_stock_reports").select("distributor_id,week_start,sku,sold_units,on_hand_units,submitted_at").order("week_start", { ascending: false }).limit(3000).then(({ data }) => setSr(((data ?? []) as unknown as (R & { distributor_id: string })[]).map((r) => ({ ...r, id: r.distributor_id }))));
   }, []);
   const fmt = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-  const rep = (all: R[], kind: string) => ps.filter((p) => p.type_code === kind).map((p) => { const rows = all.filter((r) => r.id === p.id); const w = rows[0]?.week_start; const cur = rows.filter((r) => r.week_start === w); const ws = [...new Set(rows.map((r) => r.week_start))].slice(0, 4); const late = !rows.length || (Date.now() - new Date(rows[0].submitted_at).getTime()) / 864e5 > 8; return { p, w, sold: cur.reduce((n, r) => n + r.sold_units, 0), hand: cur.reduce((n, r) => n + r.on_hand_units, 0), sold4: rows.filter((r) => ws.includes(r.week_start)).reduce((n, r) => n + r.sold_units, 0), at: rows[0]?.submitted_at, late }; });
-  const repTable = (title: string, sub: string, list: ReturnType<typeof rep>) => (<><h2>{title}</h2><p className="sub">{sub}</p><div className="card"><table><thead><tr><th>Partner</th><th>Linked to</th><th>Latest week</th><th>Sold</th><th>In stock</th><th>Sold, last 4 weeks</th><th>Updated</th></tr></thead><tbody>
-    {list.map((x) => <tr key={x.p.id}><td><b>{x.p.name}</b><div className="mini">{x.p.id} · {x.p.district}</div></td><td>{name(x.p.parent_id)}</td><td>{x.w ? fmt(x.w) : "—"}</td><td>{x.w ? x.sold : "—"}</td><td>{x.w ? x.hand : "—"}</td><td>{x.sold4}</td><td>{x.at ? fmt(x.at) : "Never"}{x.late && <div className="mini" style={{ color: "#b3261e" }}>Update overdue</div>}</td></tr>)}
+  const rep = (all: R[], kind: string) => ps.filter((p) => p.type_code === kind).map((p) => { const rows = all.filter((r) => r.id === p.id); const w = rows[0]?.week_start; const cur = rows.filter((r) => r.week_start === w); const ws = [...new Set(rows.map((r) => r.week_start))].slice(0, 4); const late = !rows.length || (Date.now() - new Date(rows[0].submitted_at).getTime()) / 864e5 > 8; return { p, w, prod: latestByProduct(cur, nm), s4: soldByProduct(rows, nm), sold: cur.reduce((n, r) => n + r.sold_units, 0), hand: cur.reduce((n, r) => n + r.on_hand_units, 0), sold4: rows.filter((r) => ws.includes(r.week_start)).reduce((n, r) => n + r.sold_units, 0), at: rows[0]?.submitted_at, late }; });
+  const repTable = (title: string, sub: string, list: ReturnType<typeof rep>) => (<><h2>{title}</h2><p className="sub">{sub}</p><div className="card"><table><thead><tr><th>Partner</th><th>Linked to</th><th>Latest week</th><th>By product (sold / in stock)</th><th>Sold, last 4 weeks</th><th>Updated</th></tr></thead><tbody>
+    {list.map((x) => <tr key={x.p.id}><td><b>{x.p.name}</b><div className="mini">{x.p.id} · {x.p.district}</div></td><td>{name(x.p.parent_id)}</td><td>{x.w ? fmt(x.w) : "—"}</td><td>{x.prod.length ? x.prod.map((q) => <div key={q.sku}>{q.name}: <b>{q.sold}</b> / {q.hand}</div>) : "—"}</td><td>{x.s4.length ? x.s4.map((q) => <div key={q.sku}>{q.name}: {q.sold}</div>) : "—"}</td><td>{x.at ? fmt(x.at) : "Never"}{x.late && <div className="mini" style={{ color: "#b3261e" }}>Update overdue</div>}</td></tr>)}
     {list.length === 0 && <tr><td colSpan={7}>None yet.</td></tr>}</tbody></table></div></>);
   async function link(pid: string, parent: string | null, why: string | null = null) { const { error } = await supabase.rpc("set_partner_parent", { pid, parent, why }); setMsg({ ok: !error, t: error ? error.message : "Saved" }); load(); }
   async function replaceDistributor() {

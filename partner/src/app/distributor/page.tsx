@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Kpi, Msg, when } from "@/components/ui";
 import { inr } from "@/lib/orders";
 import { referralLink, sourceLabel, dealerActions, pendingUnits, isLowStock, suggestReorder, parseItems } from "@/lib/hybrid";
+import { latestByProduct, soldByProduct } from "@/lib/stockReport";
 import { askForm, askConfirm, notify, dialogFiles } from "@/lib/dialog";
 
 type SRep = { dealer_id: string; week_start: string; sku: string; sold_units: number; on_hand_units: number; submitted_at: string };
@@ -20,7 +21,7 @@ type Inv = { doc_no: string | null; file_name: string | null; file_path: string 
 
 function Inner({ me }: { me: string }) {
   const [d, setD] = useState<Dash | null>(null); const [dealers, setDealers] = useState<Dealer[]>([]);
-  const [ords, setOrds] = useState<Ord[]>([]); const [ols, setOls] = useState<OL[]>([]); const [stock, setStock] = useState<St[]>([]); const [lv, setLv] = useState<Lv[]>([]); const [invs, setInvs] = useState<Inv[]>([]); const [dsps, setDsps] = useState<Dsp[]>([]); const [srep, setSrep] = useState<SRep[]>([]); const [mine, setMine] = useState<SRep[]>([]); const [recv, setRecv] = useState<{ sku: string; batch_ref: string; delta: number; note: string | null; order_id: string | null; at: string }[]>([]); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [ords, setOrds] = useState<Ord[]>([]); const [ols, setOls] = useState<OL[]>([]); const [stock, setStock] = useState<St[]>([]); const [lv, setLv] = useState<Lv[]>([]); const [invs, setInvs] = useState<Inv[]>([]); const [dsps, setDsps] = useState<Dsp[]>([]); const [srep, setSrep] = useState<SRep[]>([]); const [mine, setMine] = useState<SRep[]>([]); const [names, setNames] = useState<Record<string, string>>({}); const [recv, setRecv] = useState<{ sku: string; batch_ref: string; delta: number; note: string | null; order_id: string | null; at: string }[]>([]); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const load = useCallback(async () => {
     setD(((await supabase.rpc("distributor_dashboard")).data as Dash) ?? null);
     const ds = ((await supabase.rpc("my_network")).data as Dealer[]) ?? []; setDealers(ds);
@@ -33,6 +34,7 @@ function Inner({ me }: { me: string }) {
     setSrep(((await supabase.from("dealer_stock_reports").select("dealer_id,week_start,sku,sold_units,on_hand_units,submitted_at").order("week_start", { ascending: false }).limit(500)).data as SRep[]) ?? []);
     setMine(((await supabase.from("distributor_stock_reports").select("distributor_id,week_start,sku,sold_units,on_hand_units,submitted_at").eq("distributor_id", me).order("week_start", { ascending: false }).limit(200)).data as unknown as SRep[]) ?? []);
     setRecv(((await supabase.from("distributor_stock_moves").select("sku,batch_ref,delta,note,order_id,at").eq("distributor_id", me).eq("reason", "receipt").order("at", { ascending: false }).limit(50)).data as typeof recv) ?? []);
+    setNames(Object.fromEntries((((await supabase.from("skus").select("sku,name").limit(500)).data as { sku: string; name: string }[]) ?? []).map((k) => [k.sku, k.name])));
   }, [me]);
   useEffect(() => { load(); }, [load]);
   const done = (error: { message: string } | null, ok = "Saved") => { setMsg({ ok: !error, t: error ? error.message : ok }); load(); };
@@ -149,10 +151,14 @@ function Inner({ me }: { me: string }) {
       {dsps.map((d) => <tr key={d.id}><td>{d.id}{d.doc_no && <div className="mini">Your no. {d.doc_no}</div>}</td><td>{d.source_challan_no || "—"}</td><td>{d.dealer_id}</td><td>{d.order_id}</td><td>{when(d.dispatched_at)}</td><td>{[d.vehicle, d.lr_no && `LR ${d.lr_no}`].filter(Boolean).join(" · ") || "—"}</td><td><Link href={`/doc/?k=dchallan&id=${encodeURIComponent(d.id)}`} target="_blank" rel="noopener">View / print (your brand)</Link><div className="mini">{d.file_path ? <a href="#" onClick={(e) => { e.preventDefault(); openDoc(d.file_path); }}>{d.file_name ?? "Your uploaded copy"}</a> : "No upload"}</div></td><td><button className="btn sm" onClick={() => attachCh(d)}>{d.file_path ? "Replace" : "Upload challan"}</button></td></tr>)}
       {dsps.length === 0 && <tr><td colSpan={8}>No dispatches yet.</td></tr>}</tbody></table></div>
     <h2>My weekly update to EarthLabs <button className="btn sm" onClick={weeklyUpdate}>Update this week</button></h2><p className="sub">Once a week, tell EarthLabs what you sold on to dealers and what you hold. {mine.length ? `Last update ${when(mine[0].submitted_at)}.` : "You have not sent one yet."}</p>
-    <h2>Dealer stock and sales (weekly)</h2><p className="sub">Each dealer updates once a week: units sold and units still in stock. A dealer who has not updated for over 8 days is flagged.</p><div className="card"><table><thead><tr><th>Dealer</th><th>Latest week</th><th>Sold</th><th>In stock</th><th>Sold, last 4 weeks</th><th>Updated</th></tr></thead><tbody>
-      {dealers.map((dl) => { const rows = srep.filter((r) => r.dealer_id === dl.id); const w = rows[0]?.week_start; const cur = rows.filter((r) => r.week_start === w); const old = !rows.length || (Date.now() - new Date(rows[0].submitted_at).getTime()) / 864e5 > 8; const ws = [...new Set(rows.map((r) => r.week_start))].slice(0, 4);
-        return <tr key={dl.id}><td>{dl.name}<div className="mini">{dl.id}</div></td><td>{w ? when(w) : "—"}</td><td>{w ? cur.reduce((n, r) => n + r.sold_units, 0) : "—"}</td><td>{w ? cur.reduce((n, r) => n + r.on_hand_units, 0) : "—"}</td><td>{rows.filter((r) => ws.includes(r.week_start)).reduce((n, r) => n + r.sold_units, 0)}</td><td>{rows.length ? when(rows[0].submitted_at) : "Never"}{old && <div className="mini" style={{ color: "#b3261e" }}>Update overdue</div>}</td></tr>; })}
-      {dealers.length === 0 && <tr><td colSpan={6}>No dealers linked yet.</td></tr>}</tbody></table></div>
+    <h2>Dealer stock and sales (weekly)</h2><p className="sub">Each dealer updates once a week: units sold and units still in stock. A dealer who has not updated for over 8 days is flagged.</p><div className="card"><table><thead><tr><th>Dealer</th><th>Latest week</th><th>Product</th><th>Sold</th><th>In stock</th><th>Sold, last 4 weeks</th><th>Updated</th></tr></thead><tbody>
+      {dealers.map((dl) => { const rows = srep.filter((r) => r.dealer_id === dl.id); const w = rows.length ? rows.reduce((m, r) => (r.week_start > m ? r.week_start : m), rows[0].week_start) : ""; const lat = latestByProduct(rows, names); const s4 = soldByProduct(rows, names); const old = !rows.length || (Date.now() - Math.max(...rows.map((r) => new Date(r.submitted_at).getTime()))) / 864e5 > 8;
+        const first = (
+          <><td rowSpan={Math.max(lat.length, 1)}>{dl.name}<div className="mini">{dl.id}</div></td><td rowSpan={Math.max(lat.length, 1)}>{w ? when(w) : "—"}</td></>);
+        const tail = <td rowSpan={Math.max(lat.length, 1)}>{rows.length ? when(rows.reduce((m, r) => (r.submitted_at > m ? r.submitted_at : m), rows[0].submitted_at)) : "Never"}{old && <div className="mini" style={{ color: "#b3261e" }}>Update overdue</div>}</td>;
+        if (!lat.length) return <tr key={dl.id}>{first}<td>—</td><td>—</td><td>—</td><td>—</td>{tail}</tr>;
+        return lat.map((x, i) => <tr key={dl.id + x.sku}>{i === 0 && first}<td>{x.name}<div className="mini">{x.sku}</div></td><td>{x.sold}</td><td>{x.hand}</td><td>{s4.find((y) => y.sku === x.sku)?.sold ?? 0}</td>{i === 0 && tail}</tr>); })}
+      {dealers.length === 0 && <tr><td colSpan={7}>No dealers linked yet.</td></tr>}</tbody></table></div>
     <h2>Dealer-wise ledger</h2><p className="sub">What each dealer has been billed, what has come in, and what is still to be collected.</p><div className="card"><table><thead><tr><th>Dealer</th><th>Billed</th><th>Received</th><th>To collect</th><th>Overdue</th><th>Says paid</th></tr></thead><tbody>
       {[...new Set(invs.map((i) => i.dealer_id))].map((dl) => { const x = invs.filter((i) => i.dealer_id === dl && i.status !== "Cancelled"); const billed = x.reduce((n, i) => n + Number(i.total), 0); const got = x.reduce((n, i) => n + Number(i.paid), 0); const over = x.filter((i) => i.status !== "Paid" && i.due_on < new Date().toISOString().slice(0, 10)).reduce((n, i) => n + Number(i.total) - Number(i.paid), 0); const claimed = x.filter((i) => i.dealer_marked_on && i.status !== "Paid").length; return <tr key={dl}><td>{dl}</td><td>{inr(billed)}</td><td>{inr(got)}</td><td><b>{inr(billed - got)}</b></td><td>{inr(over)}</td><td>{claimed ? `${claimed} invoice(s)` : "—"}</td></tr>; })}
       {invs.length === 0 && <tr><td colSpan={6}>No dealer invoices yet.</td></tr>}</tbody></table></div>

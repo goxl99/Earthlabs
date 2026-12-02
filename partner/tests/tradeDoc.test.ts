@@ -21,3 +21,16 @@ describe("document kinds", () => {
   });
   it("builds the public verification link", () => { expect(verifyDocUrl("https://www.earthlabsproducts.com/", "/partner", "ELI/26-27/0001")).toBe("https://www.earthlabsproducts.com/partner/verify/?doc=ELI%2F26-27%2F0001"); });
 });
+
+import { baseKind, brandColor, isDealerDoc } from "@/lib/tradeDoc";
+describe("dealer documents and brand colour", () => {
+  it("dealer documents follow the layout of their EarthLabs twin", () => {
+    expect(baseKind("dpo")).toBe("po"); expect(baseKind("dinvoice")).toBe("invoice"); expect(baseKind("dchallan")).toBe("challan"); expect(baseKind("po")).toBe("po");
+    expect(isDealerDoc("dinvoice")).toBe(true); expect(isDealerDoc("invoice")).toBe(false);
+    expect(docTitle("dpo")).toBe("Purchase Order"); expect(docTitle("dinvoice")).toBe("Tax Invoice"); expect(docTitle("dchallan")).toBe("Delivery Challan");
+    expect(numberLabel("dinvoice")).toBe("Invoice No");
+  });
+  it("only a valid hex colour is used, otherwise the EarthLabs green", () => {
+    expect(brandColor("#AA3300")).toBe("#AA3300"); expect(brandColor("red")).toBe("#1d5c5a"); expect(brandColor(null)).toBe("#1d5c5a"); expect(brandColor("#12345")).toBe("#1d5c5a");
+  });
+});

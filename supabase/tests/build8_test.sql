@@ -165,7 +165,7 @@ reset role;
 -- anon may execute only the four public functions
 do $$ declare bad text; begin
   select string_agg(p.proname, ', ') into bad from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-   where n.nspname='public' and p.prokind='f' and has_function_privilege('anon', p.oid, 'execute') and p.proname not in ('submit_application','track_application','verify_certificate','verify_document');
+   where n.nspname='public' and p.prokind='f' and has_function_privilege('anon', p.oid, 'execute') and p.proname not in ('submit_application','track_application','verify_certificate','verify_document','referral_invite');
   assert bad is null, 'anon can execute: '||coalesce(bad,'');
   assert (select count(*) from information_schema.role_table_grants where table_schema='public' and grantee='anon' and table_name<>'partner_types')=0, 'anon holds table privileges';
 end $$;

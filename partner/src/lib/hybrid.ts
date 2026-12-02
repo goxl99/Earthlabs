@@ -22,7 +22,8 @@ export function creditPosition(limit: number, outstanding: number) {
 }
 
 /** Referral link a distributor shares with a dealer. The Partner ID of the distributor is the referral code. */
-export const referralLink = (distributorId: string, origin = "https://www.earthlabsproducts.com") => `${origin}/partner/register/?type=DLR&ref=${encodeURIComponent(distributorId)}`;
+export const referralLink = (distributorId: string, token?: string, origin = "https://www.earthlabsproducts.com") => `${origin}/partner/register/?type=DLR&ref=${encodeURIComponent(distributorId)}${token ? `&inv=${encodeURIComponent(token)}` : ""}`;
+export const inviteFromSearch = (search: string) => (new URLSearchParams(search).get("inv") ?? "").trim();
 export const referralFromSearch = (search: string) => (new URLSearchParams(search).get("ref") ?? "").trim().toUpperCase();
 
 export type Rel = { partner_id: string; parent_id: string; started_on: string; ended_on: string | null };

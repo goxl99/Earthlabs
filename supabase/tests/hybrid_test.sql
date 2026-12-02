@@ -30,7 +30,17 @@ do $$ declare r jsonb; begin
   r := refer_dealer('New Referral Traders', 'Ramesh', '9811111111', 'r@r.com', 'Gujarat', 'Rajkot', null);
   assert r ->> 'referral_code' = 'ELP-DST-0090', 'referral carries the distributor''s permanent partner id';
 end $$;
-select pg_temp.fails($q$select refer_dealer('Again', 'Ramesh', '9811111111', null, 'Gujarat', 'Rajkot', null)$q$, 'already been referred|already exists');
+do $$ declare a jsonb; b jsonb; begin
+  a := refer_dealer('New Referral Traders', 'Ramesh', '9811111111', 'r@r.com', 'Gujarat', 'Rajkot', null);
+  b := refer_dealer('New Referral Traders', 'Ramesh', '98111 11111', null, 'Gujarat', 'Rajkot', null);
+  assert a ->> 'link' = b ->> 'link' and a ->> 'link' like '%&inv=%', 'asking again returns the same link, which carries the invitation token';
+  assert (select count(*) from dealer_referrals where right(regexp_replace(phone, '\D', '', 'g'), 10) = '9811111111') = 1, 'no duplicate referral row';
+  b := reissue_referral((a ->> 'referral_id')::bigint);
+  assert b ->> 'token' <> a ->> 'token', 'a re-issued link has a new token';
+  assert (select count(*) from referral_invite(a ->> 'token')) = 0, 'the old link stops working';
+  assert (select business_name from referral_invite(b ->> 'token')) = 'New Referral Traders', 'the new link opens the dealer''s basic details';
+  assert (select email from referral_invite(b ->> 'token')) = 'r@r.com', 'e-mail comes through';
+end $$;
 select pg_temp.fails($q$select refer_dealer('Existing', 'X', '9800000092', null, 'Gujarat', 'Morbi', null)$q$, 'already a registered');
 reset role;
 
@@ -106,7 +116,8 @@ do $$ begin
   assert (select on_hand from distributor_stock where distributor_id = 'ELP-DST-0090' and sku = 'S1' and batch_ref = 'BATCH-H1') = 410, 'stock reduces by what was dispatched';
 end $$;
 select pg_temp.fails(format($q$select dispatch_dealer_order(%L, '[{"sku":"S1","units":51,"batch_ref":"BATCH-H1"}]', 'v', 't', 'd', 'l')$q$, :'dord'), 'only 50 are pending');
-select dispatch_dealer_order(:'dord', '[{"sku":"S1","units":50,"batch_ref":"BATCH-H1"}]', 'GJ03 AA 1', 'Own van', 'Ravi', 'LR-B') as ch2 \gset
+select dispatch_dealer_order(:'dord', '[{"sku":"S1","units":50,"batch_ref":"BATCH-H1"}]', 'GJ03 AA 1', 'Own van', 'Ravi', 'LR-B', 'EL-CH-77', 'MY-CH-5') as ch2 \gset
+select 1 / (case when source_challan_no = 'EL-CH-77' and doc_no = 'MY-CH-5' then 1 else 0 end) as both_challan_numbers_stored from dealer_dispatches where id = :'ch2';
 do $$ begin assert (select status from dealer_orders where id = current_setting('t.dord')) = 'Dispatched', 'all units dispatched'; end $$;
 reset role;
 
@@ -139,7 +150,7 @@ do $$ begin
   assert (select debit from dealer_ledger where invoice_id = current_setting('t.dord') or ref = (select id from dealer_invoices where order_id = current_setting('t.dord'))) > 0, 'the invoice debits the dealer ledger';
 end $$;
 select pg_temp.fails(format($q$select issue_dealer_invoice(%L)$q$, :'dord'), 'already has a dealer invoice');
-select pg_temp.fails(format($q$select issue_dealer_invoice(%L)$q$, :'big'), 'exceeds the dealer|available credit');
+-- (credit limits are no longer enforced on dealer invoices: migration 040)
 select record_dealer_payment('ELP-DLR-0091', 100, 'UPI', 'UTR-H1');
 do $$ begin
   assert (select paid from dealer_invoices where order_id = current_setting('t.dord')) = 100, 'a payment is applied to the invoice';
@@ -269,4 +280,19 @@ do $$ begin
 end $$;
 update settings set value = '{"enabled": false}' where key = 'whatsapp';
 
+
+-- ===== extra: a dealer who registers through a distributor's referral is linked on approval =====
+reset role;
+select set_config('t.aid', gen_random_uuid()::text, false);
+insert into applications(id, type_code, business_name, contact_name, phone, email, state, district, answers)
+values (current_setting('t.aid')::uuid, 'DLR', 'Linked By Referral', 'Mehul', '9822222222', 'm@m.com', 'Gujarat', 'Rajkot', '{"referral":"ELP-DST-0090"}');
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
+do $$ declare aid uuid := current_setting('t.aid')::uuid; pid text; begin
+  assert (select referred_by from applications where id = aid) = 'ELP-DST-0090', 'referral code is attributed';
+  pid := approve_application(aid, 'DLR', 'Rajkot', false, 1, 5, null);
+  assert public.relationship_at(pid) = 'ELP-DST-0090', 'the dealer is linked to the referring distributor on approval';
+  assert (select parent_id from partners where id = pid) = 'ELP-DST-0090', 'the dealer''s parent distributor is set so the Dealers list shows it';
+end $$;
+reset role;
+do $$ begin assert (select count(*) from notifications where user_id = '00000000-0000-0000-0000-0000000000c1' and title = 'Your referred dealer is approved') = 1, 'the distributor is told'; end $$;
 select 'HYBRID 14 SCENARIOS PASSED' as result;

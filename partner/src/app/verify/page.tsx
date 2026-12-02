@@ -6,7 +6,7 @@ import { Field, Msg, when } from "@/components/ui";
 import { PublicTop } from "@/components/Public";
 
 type D = { valid: boolean; kind: string; number: string; issued_on: string; amount: number | null; issuer: string };
-type V = { valid: boolean; partner_id: string; partner_name: string; type_name: string; district: string; issued_at: string; cert_no?: string; address?: string | null; valid_till?: string };
+type V = { valid: boolean; partner_id: string; partner_name: string; type_name: string; district: string; state?: string | null; issued_at: string; cert_no?: string; address?: string | null; valid_till?: string };
 /** Public page the certificate QR code points to. Shows no contact data. */
 export default function Verify() {
   const [code, setCode] = useState(""); const [r, setR] = useState<V | null | undefined>(undefined); const [err, setErr] = useState(""); const [dc, setDc] = useState<D | null | undefined>(undefined);
@@ -23,7 +23,7 @@ export default function Verify() {
       <p className="mini">Customer details are never shown on this page.</p></div>}
     {r === null && <Msg kind="bad"><b>Not found.</b> This certificate number is not in the EarthLabs register. Treat the certificate as unverified and contact EarthLabs.</Msg>}
     {r && <div className="card"><div className="row"><span style={{ fontSize: 30 }}>{r.valid ? "✅" : "⚠️"}</span><div><h2>{r.valid ? "Authentic EarthLabs partner certificate" : "Certificate found, not valid (revoked, expired or partner not active)"}</h2></div></div>
-      <table className="t" style={{ marginTop: 8 }}><tbody><tr><td>Business</td><td><b>{r.partner_name}</b></td></tr><tr><td>Authorised as</td><td>{r.type_name}</td></tr><tr><td>Territory</td><td>{r.district}, Gujarat</td></tr><tr><td>Partner ID</td><td>{r.partner_id}</td></tr>{r.cert_no && <tr><td>Certificate no.</td><td>{r.cert_no}</td></tr>}<tr><td>Issued</td><td>{when(r.issued_at)}</td></tr></tbody></table>
-      <p className="mini">Contact details, prices and agreement terms are never shown on this page.</p></div>}
+      <table className="t" style={{ marginTop: 8 }}><tbody><tr><td>Business</td><td><b>{r.partner_name}</b></td></tr><tr><td>Authorised as</td><td>{r.type_name}</td></tr><tr><td>Territory</td><td>{r.district}{r.state ? `, ${r.state}` : ""}</td></tr><tr><td>Partner ID</td><td>{r.partner_id}</td></tr>{r.cert_no && <tr><td>Certificate no.</td><td>{r.cert_no}</td></tr>}<tr><td>Issued</td><td>{when(r.issued_at)}</td></tr></tbody></table>
+      <p className="mini">Contact details, prices and the terms of the Agreement are never shown on this page.</p></div>}
   </PublicShell>);
 }

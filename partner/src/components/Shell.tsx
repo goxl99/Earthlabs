@@ -15,7 +15,7 @@ const NAVKEY: Record<string, string> = { appr: "appr", apps: "apps", agree: "agr
 export default function Shell({ page, children }: { page: string; children: (p: Profile) => ReactNode }) {
   const [p, setP] = useState<Profile | null | undefined>(undefined);
   const [open, setOpen] = useState(false); const [mods, setMods] = useState<Record<string, boolean>>({});
-  const [ct, setCt] = useState<Record<string, number>>({});
+  const [ct, setCt] = useState<Record<string, number>>({}); const [unread, setUnread] = useState(0);
   const path = usePathname() ?? "";
   useEffect(() => {
     if (!configured) { setP(null); return; }
@@ -27,6 +27,13 @@ export default function Shell({ page, children }: { page: string; children: (p: 
       supabase.rpc("my_modules").then(({ data: m }) => { if (m) setMods(m as Record<string, boolean>); });
     });
   }, []);
+  useEffect(() => {
+    if (!p || !p.active) return;
+    const count = () => supabase.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null).then(({ count: n }) => setUnread(n ?? 0));
+    count(); const t = setInterval(count, 60000); const f = () => { if (document.visibilityState === "visible") count(); };
+    document.addEventListener("visibilitychange", f); window.addEventListener("focus", f);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", f); window.removeEventListener("focus", f); };
+  }, [p, path]);
   if (p === undefined) return <main className="main">Loading…</main>;
   if (!configured) return <main className="main"><div className="note">Supabase is not configured yet. Copy .env.example to .env.local and add the project URL and publishable key.</div></main>;
   if (!p) return <main className="main"><div className="note">No profile found. Ask Super Admin to activate your account.</div></main>;
@@ -43,6 +50,10 @@ export default function Shell({ page, children }: { page: string; children: (p: 
         <button className="btn sm mob" onClick={() => setOpen(!open)} aria-expanded={open}>☰ Menu</button>
         <Link href="/dashboard/" className="brand">EarthLabs<small>PARTNER &amp; DISTRIBUTION SYSTEM</small></Link>
         <div className="who">
+          <Link href="/notifications/" className="bell" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} title="Notifications">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
+            {unread > 0 && <span className="bell-ct">{unread > 99 ? "99+" : unread}</span>}
+          </Link>
           <span className="av" title={p.full_name}>{initial}</span>
           <span className="mini" style={{ color: "var(--slate)" }}>{p.full_name || "Signed in"} · {ROLE_LABEL[p.role]}</span>
           <button className="btn sm" onClick={async () => { await supabase.auth.signOut(); location.href = "./../"; }}>Sign out</button>

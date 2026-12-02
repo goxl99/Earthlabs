@@ -24,7 +24,7 @@ describe("hybrid distribution model", () => {
     expect(parentOn(rels, "D1", "2025-12-31")).toBeNull();
   });
   it("referral link carries the distributor Partner ID and is read back upper-cased", () => {
-    const l = referralLink("ELP-DST-0001"); expect(l).toContain("ref=ELP-DST-0001");
+    const l = referralLink("ELP-DST-0001"); expect(l).toContain("ref=ELP-DST-0001"); expect(referralLink("ELP-DST-0001", "abc123def456")).toContain("&inv=abc123def456");
     expect(referralFromSearch("?type=DLR&ref=elp-dst-0001")).toBe("ELP-DST-0001");
     expect(referralFromSearch("")).toBe("");
   });

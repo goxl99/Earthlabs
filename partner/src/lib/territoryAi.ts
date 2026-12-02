@@ -2,6 +2,7 @@
 import { coverage, scopeDistricts, scopeName, DEFAULT_MODEL, type CovCount } from "@/lib/coverage";
 import { GJ, type Lvl } from "@/lib/geo";
 import type { PotData } from "@/lib/potential";
+import { DISTRICTS_BY_STATE, districtLpd, dealersNeeded, districtFor, stateFor, STATE_POT } from "@/lib/indiaMap";
 
 export type Mode = "find_dealers" | "outreach" | "export" | "ask";
 export type Advice = { headline: string; points: { title: string; detail: string }[]; email: { subject: string; body: string } | null; caveats: string[] };
@@ -29,3 +30,15 @@ export function mailtoLink(to: string, subject: string, body: string) {
 /** Wording that an outgoing e-mail must not carry (claims, prices, promises). The draft is flagged, not blocked. */
 export const RISKY = [/chemical[- ]free/i, /100\s*%\s*(natural|safe|organic)/i, /kills?\s+(99|germs|bacteria|viruses)/i, /\b(cures?|treats?|prevents?)\b.*\b(infection|disease|covid|virus)/i, /\bguarantee(d)?\b/i, /\bexclusive (rights|territory)\b/i, /\b(discount|margin|commission|credit period|scheme)\b/i, /(₹|rs\.?|inr)\s?\d/i];
 export const riskyIn = (text: string) => RISKY.some((r) => r.test(text));
+
+/** The same facts for a state outside Gujarat: districts with the most potential, and who is already onboarded or pending in each. */
+export function buildStateContext(state: string, partners: { state?: string | null; district: string; status: string; type_code: string }[]) {
+  const ds = DISTRICTS_BY_STATE[state] ?? [];
+  const mine = partners.filter((p) => stateFor(p.state) === state && p.status !== "Terminated");
+  const at = (n: string) => mine.filter((p) => districtFor(state, p.district) === n);
+  const rows = ds.map((d) => { const ps = at(d.n); const act = ps.filter((p) => p.status === "Active"); const pen = ps.filter((p) => p.status !== "Active");
+    return { name: d.n, potentialLpd: Math.round(districtLpd(d) * 10) / 10, requiredDealers: dealersNeeded(districtLpd(d)), onboardedDealers: act.filter((p) => p.type_code !== "DST").length, pendingDealers: pen.filter((p) => p.type_code !== "DST").length, onboardedDistributors: act.filter((p) => p.type_code === "DST").length, pendingDistributors: pen.filter((p) => p.type_code === "DST").length, industrial: [] as string[], towns: [] as string[] }; })
+    .sort((a, b) => b.potentialLpd - a.potentialLpd);
+  const sum = (f: (r: (typeof rows)[number]) => number) => rows.reduce((a, r) => a + f(r), 0);
+  return { scope: state, areas: rows.slice(0, MAX_AREAS), totals: { potentialLpd: Math.round(STATE_POT[state]?.lpd ?? 0), requiredDealers: sum((r) => r.requiredDealers), requiredDistributors: ds.length, onboardedDealers: sum((r) => r.onboardedDealers), onboardedDistributors: sum((r) => r.onboardedDistributors), pendingDealers: sum((r) => r.pendingDealers), pendingDistributors: sum((r) => r.pendingDistributors) }, cut: ds.length > MAX_AREAS };
+}

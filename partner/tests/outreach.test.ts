@@ -132,3 +132,14 @@ describe("WhatsApp", () => {
   it("message makes no price, scheme, exclusivity or chemical-free claim and offers an opt-out", () => { const m = waMessage({ district: "Rajkot" }); expect(m).not.toMatch(/₹|rs\.?\s*\d|discount|margin|scheme|exclusive|chemical-free|germ|cure/i); expect(m).toMatch(/STOP/); expect(m).toContain("Appointment follows registration checks"); });
   it("area summary counts WhatsApp", () => { expect(summarize([L({ wa_at: "x" }), L({})])[0].wa).toBe(1); });
 });
+
+import { areaLabel as areaClient } from "../src/lib/outreach";
+import { areaLabel as areaServer, cleanState, buildDiscoverPrompt } from "../../supabase/functions/_shared/outreach";
+describe("outreach outside Gujarat", () => {
+  it("stores Gujarat districts plain and other states as District, State", () => {
+    expect(areaClient("Rajkot", "Gujarat")).toBe("Rajkot"); expect(areaClient("Ranchi", "Jharkhand")).toBe("Ranchi, Jharkhand");
+    expect(areaServer("Ranchi", "Jharkhand")).toBe(areaClient("Ranchi", "Jharkhand")); expect(areaServer("Surat", "gujarat")).toBe("Surat");
+  });
+  it("cleans the state and defaults to Gujarat", () => { expect(cleanState("Tamil Nadu")).toBe("Tamil Nadu"); expect(cleanState("")).toBe("Gujarat"); expect(cleanState("X<script>1")).toBe("X script"); });
+  it("the search prompt names the right state", () => { expect(buildDiscoverPrompt("Ranchi", "", [], "Jharkhand")).toContain("Ranchi, Jharkhand, India"); expect(buildDiscoverPrompt("Surat", "")).toContain("Surat, Gujarat, India"); });
+});

@@ -6,7 +6,15 @@ import { callFn } from "@/lib/fn";
 import { Badge, Kpi, Msg, when } from "@/components/ui";
 import { askConfirm } from "@/lib/dialog";
 import { DISTRICTS } from "@/lib/districts";
-import { leadMail, parsePasted, statusKind, statusLabel, summarize, waLink, waMessage, waNumber, STATUSES, type Lead, type Reply } from "@/lib/outreach";
+import { DISTRICTS_BY_STATE, STATE_NAMES, stateFor } from "@/lib/indiaMap";
+import { leadMail, parsePasted, statusKind, areaLabel, statusLabel, summarize, waLink, waMessage, waNumber, STATUSES, type Lead, type Reply } from "@/lib/outreach";
+
+const districtsOf = (state: string): string[] => (state === "Gujarat" ? DISTRICTS : [...new Set((DISTRICTS_BY_STATE[state] ?? []).map((d) => d.n))].sort());
+/** State, then district: any state in India, and the districts of that state. */
+function AreaPicker({ state, district, onChange, idp }: { state: string; district: string; onChange: (state: string, district: string) => void; idp: string }) {
+  return (<><div className="field"><label htmlFor={idp + "-st"}>State</label><select id={idp + "-st"} value={state} onChange={(e) => onChange(e.target.value, districtsOf(e.target.value)[0] ?? "")}>{STATE_NAMES.map((n) => <option key={n}>{n}</option>)}</select></div>
+    <div className="field"><label htmlFor={idp + "-dt"}>District</label><select id={idp + "-dt"} value={district} onChange={(e) => onChange(state, e.target.value)}>{districtsOf(state).map((d) => <option key={d}>{d}</option>)}</select></div></>);
+}
 
 type Cfg = { reply_to: string | null; daily_cap: number };
 const NEXT_CHOICES = ["Call them", "Send product details", "Invite to register on the portal", "Schedule a visit", "Follow up in 7 days", "Closed: not interested", "Read the reply and decide"];
@@ -15,8 +23,8 @@ function Inner({ isSuper }: { isSuper: boolean }) {
   const [leads, setLeads] = useState<Lead[]>([]); const [cfg, setCfg] = useState<Cfg>({ reply_to: null, daily_cap: 25 }); const [unmatched, setUnmatched] = useState(0);
   const [area, setArea] = useState(""); const [st, setSt] = useState(""); const [q, setQ] = useState(""); const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(""); const [msg, setMsg] = useState<{ k: "ok" | "bad" | "note"; t: string } | null>(null);
-  const [dist, setDist] = useState("Vadodara"); const [focus, setFocus] = useState("");
-  const [paste, setPaste] = useState(false); const [pText, setPText] = useState(""); const [pDist, setPDist] = useState("Vadodara");
+  const [dist, setDist] = useState("Vadodara"); const [dState, setDState] = useState("Gujarat"); const [focus, setFocus] = useState("");
+  const [paste, setPaste] = useState(false); const [pText, setPText] = useState(""); const [pDist, setPDist] = useState("Vadodara"); const [pState, setPState] = useState("Gujarat");
   const [open, setOpen] = useState<Lead | null>(null); const [rep, setRep] = useState<Reply[]>([]); const [edit, setEdit] = useState<Partial<Lead>>({});
   const [setf, setSetf] = useState({ reply_to: "", daily_cap: "25" });
 
@@ -29,7 +37,7 @@ function Inner({ isSuper }: { isSuper: boolean }) {
     const s = (b.data as Cfg[] | null)?.[0]; if (s) { setCfg(s); setSetf({ reply_to: s.reply_to ?? "", daily_cap: String(s.daily_cap) }); }
     setUnmatched(c.count ?? 0);
   }, []);
-  useEffect(() => { load(); const d = new URLSearchParams(location.search).get("d"); if (d && DISTRICTS.includes(d)) { setDist(d); setPDist(d); setArea(d); } }, [load]);
+  useEffect(() => { load(); const q = new URLSearchParams(location.search); const s = stateFor(q.get("s")) ?? "Gujarat"; const d = q.get("d"); if (d && districtsOf(s).includes(d)) { setDState(s); setPState(s); setDist(d); setPDist(d); setArea(areaLabel(d, s)); } }, [load]);
 
   const rows = useMemo(() => summarize(leads), [leads]);
   const shown = useMemo(() => leads.filter((l) => (!area || l.district === area) && (!st || (st === "Sending" ? l.status === "Approved" || l.status === "Queued" : l.status === st)) &&
@@ -40,14 +48,14 @@ function Inner({ isSuper }: { isSuper: boolean }) {
 
   async function find() {
     setBusy("find"); setMsg(null);
-    const r = await callFn("lead-discover", { district: dist, focus });
+    const lbl = areaLabel(dist, dState); const r = await callFn("lead-discover", { district: dist, state: dState, focus });
     setBusy("");
     if (!r.ok) return setMsg({ k: "bad", t: r.error ?? "The search did not work" });
     const d = r.data as { added: number; withEmail: number; known: number; found: number; dropped: number };
     setMsg({ k: d.added ? "ok" : "note", t: d.added
-      ? `Found ${d.added} new dealer${d.added === 1 ? "" : "s"} in ${dist}, ${d.withEmail} with an e-mail address.${d.known ? ` ${d.known} were already on your list or are already partners.` : ""}${d.dropped ? ` ${d.dropped} left out (only on an old page or a directory with no website of their own).` : ""} Check each one, then approve or WhatsApp.`
-      : d.found ? `Nothing new in ${dist}: ${d.dropped ? `${d.dropped} were only on old or directory pages` : "all were already known"}. Press Find dealers again to search more, or try a nearby district.` : `The AI found no dealer in ${dist} it could confirm from a recent public page. Try again, a nearby district, or add your own list.` });
-    setArea(dist); load();
+      ? `Found ${d.added} new dealer${d.added === 1 ? "" : "s"} in ${lbl}, ${d.withEmail} with an e-mail address.${d.known ? ` ${d.known} were already on your list or are already partners.` : ""}${d.dropped ? ` ${d.dropped} left out (only on an old page or a directory with no website of their own).` : ""} Check each one, then approve or WhatsApp.`
+      : d.found ? `Nothing new in ${lbl}: ${d.dropped ? `${d.dropped} were only on old or directory pages` : "all were already known"}. Press Find dealers again to search more, or try a nearby district.` : `The AI found no dealer in ${lbl} it could confirm from a recent public page. Try again, a nearby district, or add your own list.` });
+    setArea(lbl); load();
   }
   async function approveLeads(list: Lead[]) {
     if (!cfg.reply_to) return setMsg({ k: "bad", t: "Set the reply address first (Super Admin, section below). No mail goes out until replies have somewhere to land." });
@@ -69,11 +77,11 @@ function Inner({ isSuper }: { isSuper: boolean }) {
     const { rows: rs, skipped } = parsePasted(pText); if (!rs.length) return setMsg({ k: "bad", t: "No usable lines. Each line needs a business name and an e-mail or phone." });
     setBusy("paste"); let added = 0, dup = 0, bad = 0;
     for (const r of rs) {
-      const m = leadMail({ name: r.name, business: r.business, district: pDist });
-      const { error } = await supabase.from("dealer_leads").insert({ district: pDist, business: r.business, name: r.name, email: r.email, phone: r.phone, source: "staff", status: "Found", subject: m.subject, body: m.body });
+      const pLbl = areaLabel(pDist, pState); const m = leadMail({ name: r.name, business: r.business, district: pLbl });
+      const { error } = await supabase.from("dealer_leads").insert({ district: pLbl, business: r.business, name: r.name, email: r.email, phone: r.phone, source: "staff", status: "Found", subject: m.subject, body: m.body });
       if (!error) added++; else if (error.code === "23505") dup++; else bad++;
     }
-    setBusy(""); setPaste(false); setPText(""); setArea(pDist);
+    setBusy(""); setPaste(false); setPText(""); setArea(areaLabel(pDist, pState));
     setMsg({ k: added ? "ok" : "bad", t: `Added ${added}.${dup ? ` ${dup} already on the list.` : ""}${skipped ? ` ${skipped} line${skipped === 1 ? "" : "s"} skipped (no way to reach them).` : ""}${bad ? ` ${bad} failed.` : ""}` }); load();
   }
   async function openLead(l: Lead) {
@@ -119,7 +127,7 @@ function Inner({ isSuper }: { isSuper: boolean }) {
       <h2 style={{ margin: 0 }}>✦ Find dealers with AI</h2>
       <p className="mini" style={{ margin: "4px 0 8px" }}>Searches the web for businesses in the area that trade in similar products (cleaning and housekeeping supplies, soap and hand wash, industrial hygiene, hardware, FMCG wholesale). It saves only contact details it found on a public page, with a link so you can check. It never guesses an address.</p>
       <div className="row" style={{ flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
-        <label className="mini">Area<select value={dist} onChange={(e) => setDist(e.target.value)}>{DISTRICTS.map((d) => <option key={d}>{d}</option>)}</select></label>
+        <AreaPicker idp="find" state={dState} district={dist} onChange={(s2, d2) => { setDState(s2); setDist(d2); }} />
         <label className="mini" style={{ flex: 1, minWidth: 220 }}>Focus (optional)<input value={focus} onChange={(e) => setFocus(e.target.value)} maxLength={300} placeholder="e.g. industrial cleaning chemicals, hotel and hospital suppliers" /></label>
         <button className="btn" disabled={busy === "find"} onClick={find}>{busy === "find" ? "Searching… (up to 2 minutes)" : "Find dealers"}</button></div>
     </div>
@@ -167,7 +175,7 @@ function Inner({ isSuper }: { isSuper: boolean }) {
       <header><h2 style={{ margin: 0 }}>Add my own list</h2><button className="x" aria-label="Close" onClick={() => setPaste(false)}>×</button></header>
       <div className="body">
         <p className="mini" style={{ marginTop: 0 }}>One dealer per line: <b>business, contact name, e-mail, phone</b> (separate with commas). Lines with neither an e-mail nor a phone are skipped. Use only business contacts.</p>
-        <div className="field"><label htmlFor="p-area">Area</label><select id="p-area" value={pDist} onChange={(e) => setPDist(e.target.value)}>{DISTRICTS.map((d) => <option key={d}>{d}</option>)}</select></div>
+        <AreaPicker idp="paste" state={pState} district={pDist} onChange={(s2, d2) => { setPState(s2); setPDist(d2); }} />
         <div className="field"><label htmlFor="p-list">Dealers</label><textarea id="p-list" rows={8} value={pText} onChange={(e) => setPText(e.target.value)} placeholder={"Acme Hygiene Supplies, R. Shah, sales@acme.in, 98765 43210"} /><small>{pText.split("\n").filter((x) => x.trim()).length} line(s)</small></div>
       </div>
       <footer><button className="btn out" onClick={() => setPaste(false)}>Cancel</button><button className="btn" disabled={busy === "paste" || !pText.trim()} onClick={addPasted}>{busy === "paste" ? "Adding…" : "Add to the list"}</button></footer></div></div>}

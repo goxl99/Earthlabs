@@ -9,10 +9,14 @@ import Coverage, { useCoverageData } from "@/components/Coverage";
 import TerritoryAI from "@/components/TerritoryAI";
 import { coverage } from "@/lib/coverage";
 import { fmtL } from "@/lib/potential";
+import { IndiaView, StateView } from "@/components/IndiaExplorer";
+import HierarchyCreator from "@/components/HierarchyCreator";
+import { emptyTree, fromRows, type Tree, type NodeRow, type DistrictRow } from "@/lib/hierarchy";
+import { STATE_NAMES, stateFor, type StateRow } from "@/lib/indiaMap";
 import { GJ, CATS, MST_LABEL, dist, drillSet, fitTo, potential, pos, distFill, exclConflict, type Lvl, type VB, type ColorMode } from "@/lib/geo";
 
-type P = { id: string; name: string; type_code: string; status: string; district: string; exclusive: boolean; contact_name: string | null; phone: string | null; email: string | null };
-type A = { id: string; business_name: string; type_code: string; status: string; district: string; partner_id: string | null; contact_name: string; phone: string; email: string };
+type P = { id: string; name: string; type_code: string; status: string; district: string; state: string | null; exclusive: boolean; contact_name: string | null; phone: string | null; email: string | null };
+type A = { id: string; business_name: string; type_code: string; status: string; district: string; state: string | null; partner_id: string | null; contact_name: string; phone: string; email: string };
 type V = { id: string; name: string; district: string; status: string };
 type Item = { k: string; kind: "p" | "a" | "v"; st: string; x: number; y: number; cat: string; name: string };
 const stBadge = (s: string) => <Badge kind={["Active", "Approved", "Executed"].includes(s) ? "good" : s === "Suspended" || s === "Rejected" ? "crit" : s === "Agreement Pending" ? "warn" : "info"}>{s}</Badge>;
@@ -22,15 +26,25 @@ function Inner({ canAssign }: { canAssign: boolean }) {
   const [ps, setPs] = useState<P[]>([]); const [apps, setApps] = useState<A[]>([]); const [vs, setVs] = useState<V[]>([]); const [err, setErr] = useState(""); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [lvl, setLvl] = useState<Lvl>({}); const [town, setTown] = useState(""); const [cat, setCat] = useState("all"); const [st, setSt] = useState("all"); const [color, setColor] = useState<ColorMode>("status"); const [vend, setVend] = useState(false);
   const [vb, setVb] = useState<VB>(() => fitTo(null)); const [pick, setPick] = useState<string | null>(null); const [hier, setHier] = useState(false);
+  const [stHier, setStHier] = useState<Tree>(emptyTree()); const [creator, setCreator] = useState(false);
+  const [scope, setScope] = useState<string>(""); const [rows, setRows] = useState<StateRow[]>([]); // "" = the whole of India, otherwise one state
+  const loadHier = useCallback(async (state: string) => {
+    if (!state || state === "Gujarat") return setStHier(emptyTree());
+    const [a, b] = await Promise.all([supabase.from("territory_nodes").select("id,state,level,name,parent_id").eq("state", state), supabase.from("territory_districts").select("state,district,cluster_id").eq("state", state)]);
+    setStHier(a.error || b.error ? emptyTree() : fromRows((a.data ?? []) as NodeRow[], (b.data ?? []) as DistrictRow[]));
+  }, []);
+  useEffect(() => { loadHier(scope); }, [scope, loadHier]);
   const load = useCallback(async () => {
     const [a, b, c] = await Promise.all([
-      supabase.from("partners").select("id,name,type_code,status,district,exclusive,contact_name,phone,email").limit(2000),
-      supabase.from("applications").select("id,business_name,type_code,status,district,partner_id,contact_name,phone,email").is("partner_id", null).limit(2000),
+      supabase.from("partners").select("id,name,type_code,status,district,state,exclusive,contact_name,phone,email").limit(2000),
+      supabase.from("applications").select("id,business_name,type_code,status,district,state,partner_id,contact_name,phone,email").is("partner_id", null).limit(2000),
       supabase.from("vendors").select("id,name,district,status").limit(500)]);
     if (a.error) setErr(a.error.message); else setPs((a.data as P[]) ?? []);
     setApps((b.data as A[]) ?? []); setVs((c.data as V[]) ?? []);
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { supabase.rpc("state_summary").then(({ data }) => setRows((data as StateRow[]) ?? [])); }, []);
+  useEffect(() => { const q = stateFor(new URLSearchParams(location.search).get("state")); if (q) setScope(q); }, []);
   const cov = useCoverageData(ps.length + apps.length);
 
   const info =useCallback((n: string) => {
@@ -108,9 +122,16 @@ function Inner({ canAssign }: { canAssign: boolean }) {
       <p className="mini" style={{ marginTop: 8 }}>Overlap check: {overlap.length ? `competing applicants in ${overlap.join(", ")}` : "no competing applicants"}.</p><p className="mini">Click any marker or district for details.</p></>);
 
   return (<>
-    <div className="row"><h1>EarthLabs Territory Explorer</h1><div className="sp" />{canAssign && <button className="btn" onClick={allocate}>Territory allocation tool</button>}<button className="btn" onClick={() => setHier(true)}>Clusters &amp; hierarchy</button></div>
-    <p className="sub">The single geographical source of truth for the network. Applicants appear the moment they register, but never look like authorised partners. Click a marker or a district.</p>
+    <div className="row"><h1>EarthLabs Territory Explorer</h1><div className="sp" />{scope === "Gujarat" && canAssign && <button className="btn" onClick={allocate}>Territory allocation tool</button>}{scope === "Gujarat" && <button className="btn" onClick={() => setHier(true)}>Clusters &amp; hierarchy</button>}{scope !== "" && scope !== "Gujarat" && canAssign && <button className="btn pri" onClick={() => setCreator(true)}>Territory &amp; hierarchy creator</button>}</div>
+    <p className="sub">{scope === "" ? "The whole of India. Click a state to open its map, district by district." : scope === "Gujarat" ? "The single geographical source of truth for the network. Applicants appear the moment they register, but never look like authorised partners. Click a marker or a district." : `${scope}, district by district. Click a district to see its partners and applicants.`}</p>
+    <div className="card flat" style={{ marginBottom: 10 }}><div className="row"><span className="mini"><b>Where:</b></span><button className={scope === "" ? "btn pri sm" : "btn sm"} onClick={() => setScope("")}>India</button>{scope && <><span aria-hidden>›</span><b>{scope}</b></>}
+      <select aria-label="Open a state" value={scope} onChange={(e) => { setScope(e.target.value); if (e.target.value === "Gujarat") reset(); }}><option value="">Choose a state…</option>{STATE_NAMES.map((n) => <option key={n} value={n}>{n}</option>)}</select>{scope && <button className="btn sm" onClick={() => setScope("")}>← Back to India</button>}</div></div>
     {err && <Msg kind="bad">{err}</Msg>}{msg && <Msg kind={msg.ok ? "ok" : "bad"}>{msg.t}</Msg>}
+    {scope === "" && <IndiaView rows={rows} onOpen={(n) => { setScope(n); if (n === "Gujarat") reset(); }} />}
+    {scope !== "" && scope !== "Gujarat" && <StateView state={scope} partners={ps} apps={apps} row={rows.find((r) => stateFor(r.state) === scope)} hier={stHier} onCreate={canAssign ? () => setCreator(true) : undefined} />}
+    {creator && scope !== "" && scope !== "Gujarat" && <HierarchyCreator state={scope} onClose={() => setCreator(false)} onSaved={(t) => { setStHier(t); loadHier(scope); }} />}
+    {scope !== "" && scope !== "Gujarat" && canAssign && <div style={{ marginTop: 12 }}><TerritoryAI state={{ name: scope, partners: ps }} /></div>}
+    {scope === "Gujarat" && <>
     <div className="card flat" style={{ marginBottom: 10 }}>
       <div className="row"><span className="mini"><b>Drill down:</b></span><button className="btn sm" onClick={reset}>India</button><span>›</span><button className="btn sm" onClick={reset}>Gujarat</button><span>›</span>
         <select aria-label="Master circle" value={lvl.mc ?? ""} onChange={(e) => drill("mc", e.target.value)}><option value="">Region (master circle)</option>{mcs.map((m) => <option key={m} value={m}>Master circle {m} · {GJ.mname[m]}</option>)}</select>
@@ -148,7 +169,8 @@ function Inner({ canAssign }: { canAssign: boolean }) {
         <span><svg width="14" height="14"><path d="M7 1L13 7L7 13L1 7Z" fill="#bbb" stroke="#888" /></svg> Rejected</span>
         <span className="mini">Category colours: {["DLR", "DST", "STK", "INS"].map((c) => <span key={c} style={{ marginRight: 8 }}><i style={{ display: "inline-block", width: 10, height: 10, background: CATS[c].col, marginRight: 3 }} />{CATS[c].s}</span>)}</span></div></div>
       <aside className="card" style={{ position: "sticky", top: 70, maxHeight: "calc(100vh - 90px)", overflow: "auto" }}>{panel}</aside></div>
-    {hier && <div className="mod-bg" role="dialog" aria-modal="true" aria-label="Clusters and hierarchy" onClick={() => setHier(false)}><div className="modal wide" onClick={(e) => e.stopPropagation()}>
+    </>}
+    {hier && scope === "Gujarat" && <div className="mod-bg" role="dialog" aria-modal="true" aria-label="Clusters and hierarchy" onClick={() => setHier(false)}><div className="modal wide" onClick={(e) => e.stopPropagation()}>
       <header><h3 style={{ margin: 0, flex: 1 }}>Clusters and hierarchy</h3><button className="x" aria-label="Close" onClick={() => setHier(false)}>×</button></header>
       <div className="body"><p className="mini">District → cluster (2–3 districts) → circle (3 clusters) → master circle (2–3 circles).</p>
         <div className="tw"><table className="t"><thead><tr><th>Cluster</th><th>Districts</th><th>Circle</th><th>Master circle</th><th className="n">Active partners</th></tr></thead><tbody>

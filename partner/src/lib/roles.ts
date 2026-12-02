@@ -18,6 +18,7 @@ export const NAV: NavItem[] = [
   { key: "appr", href: "/approvals/", label: "Approvals", icon: "✔", group: "Overview", roles: ["super_admin"] },
   { key: "apps", href: "/applications/", label: "Applications", icon: "✎", group: "Partners", module: "applications", roles: ["super_admin", "sales"] },
   { key: "map", href: "/territory/", label: "Territory Explorer", icon: "◉", group: "Partners", module: "territory", roles: ["super_admin", "sales"] },
+  { key: "net", href: "/network/", label: "Partner network & transfer", icon: "⌘", group: "Partners", module: "network", roles: ["super_admin", "sales"] },
   { key: "outreach", href: "/outreach/", label: "Dealer Outreach", icon: "✉", group: "Partners", roles: ["super_admin", "sales"] },
   { key: "partners", href: "/partners/", label: "Partners", icon: "☷", group: "Partners", module: "partners", roles: ["super_admin", "sales", "accounts"] },
   { key: "agree", href: "/agreements/", label: "Agreements & Certificates", icon: "✍", group: "Partners", module: "agreements", roles: ["super_admin", "sales", "accounts"] },
@@ -31,7 +32,6 @@ export const NAV: NavItem[] = [
   { key: "bom", href: "/bom/", label: "Material planning", icon: "▥", group: "Commercial", module: "bom", roles: ["super_admin", "accounts", "warehouse"] },
   { key: "fin", href: "/invoices/", label: "Invoices & Payments", icon: "₹", group: "Commercial", module: "invoices", roles: ["super_admin", "accounts", "sales"] },
   { key: "dmat", href: "/dealer-material/", label: "Material to dealers", icon: "⇄", group: "Intelligence", roles: STAFF },
-  { key: "india", href: "/india/", label: "India map", icon: "◍", group: "Partners", roles: STAFF },
   { key: "recall", href: "/recall/", label: "Batch recall search", icon: "↺", group: "Intelligence", roles: STAFF },
   { key: "wa", href: "/broadcast/", label: "WhatsApp actions", icon: "✆", group: "Partners", roles: STAFF },
   { key: "asm", href: "/asm/", label: "ASM territories", icon: "⚑", group: "Admin", roles: ["super_admin"] },
@@ -54,7 +54,7 @@ export const NAV: NavItem[] = [
   { key: "pwa", href: "/broadcast/", label: "WhatsApp to my dealers", icon: "✆", roles: ["distributor"] },
   { key: "pnet", href: "/network/", label: "My network", icon: "⌘", module: "network", roles: ["distributor"] },
   { key: "poffers", href: "/offers/", label: "Offers & credit", icon: "✱", roles: PARTNER },
-  { key: "pbrand", href: "/branding/", label: "Logo & bank details", icon: "❖", roles: PARTNER },
+  { key: "pbrand", href: "/branding/", label: "Logo, colour & bank", icon: "❖", roles: PARTNER },
   { key: "pnotif", href: "/notifications/", label: "Notifications", icon: "✉", roles: PARTNER },
   // Vendor portal
   { key: "vdash", href: "/dashboard/", label: "My dashboard", icon: "▦", roles: ["vendor"] },
@@ -63,7 +63,7 @@ export const NAV: NavItem[] = [
   { key: "vquote", href: "/vendor/quotes/", label: "Quotations", icon: "❝", roles: ["vendor"] },
   { key: "vinv", href: "/vendor/invoices/", label: "Invoices & payments", icon: "₹", roles: ["vendor"] },
   { key: "vperf", href: "/vendor/performance/", label: "My performance", icon: "★", roles: ["vendor"] },
-  { key: "vbrand", href: "/branding/", label: "Logo & bank details", icon: "❖", roles: ["vendor"] },
+  { key: "vbrand", href: "/branding/", label: "Logo, colour & bank", icon: "❖", roles: ["vendor"] },
   { key: "vnotif", href: "/notifications/", label: "Notifications", icon: "✉", roles: ["vendor"] },
 ];
 

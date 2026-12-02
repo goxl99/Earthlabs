@@ -484,3 +484,26 @@ tr.clk{cursor:pointer}tr.clk:hover td{background:#f3f7f3}
 .modal .field textarea{resize:vertical;line-height:1.5}
 .modal .field input:disabled,.modal .field textarea:disabled{background:#f4f6f4;color:var(--mute)}
 @media(max-width:640px){.frm2{grid-template-columns:1fr}.mod-bg{padding:0}.modal{max-height:100vh;border-radius:0;min-height:100vh}}
+
+/* ---- Layout fixes: wide tables scroll inside their card instead of spilling out; button groups wrap ---- */
+.card{overflow-x:auto}
+.card.flat{overflow:visible}
+.acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+td .btn,td .btn.sm,td a.btn{white-space:nowrap}
+table th.n,table td.n{text-align:right;font-variant-numeric:tabular-nums}
+table td .mini{white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin-top:8px;font-size:13px}
+aside.pot .kpi .v{font-size:clamp(18px,1.7vw,24px);line-height:1.15;overflow-wrap:anywhere}
+aside.pot .kpi{min-width:0}
+/* Territory & hierarchy creator */
+.modal.hc{max-width:1320px;width:96vw;height:92vh;max-height:92vh}
+.modal.hc header{align-items:flex-start}
+.hc-body{padding:14px 18px}
+.hc-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(340px,1fr);gap:16px;align-items:start}
+.hc-map{position:sticky;top:0}
+.hc-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:8px}
+.hc-kpis .kpi .v{font-size:clamp(16px,1.6vw,22px);overflow-wrap:anywhere}
+.hc-node{margin-bottom:12px;padding:10px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.hc-circle{margin:8px 0 0 10px;padding-left:10px;border-left:3px solid #cfe8ea}
+@media(max-width:900px){.hc-grid{grid-template-columns:1fr}.hc-map{position:static}.hc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.modal.hc{height:100vh;max-height:100vh;width:100vw}}
+td .lk{text-align:left}

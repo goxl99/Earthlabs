@@ -148,13 +148,13 @@ do $$ begin begin perform record_signed_agreement(current_setting('t.agr')::uuid
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
 select record_signed_agreement(current_setting('t.agr')::uuid,'ELP-DLR-0004/signed.pdf');
--- Since migration 022 the signed MOU is approved by Super Admin (activate_partner) before the partner becomes Active and a certificate is issued.
-do $$ begin assert (select status from partners where id='ELP-DLR-0004')<>'Active', 'partner not active until the signed MOU is approved'; end $$;
+-- Since migration 022 the signed Agreement is approved by Super Admin (activate_partner) before the partner becomes Active and a certificate is issued.
+do $$ begin assert (select status from partners where id='ELP-DLR-0004')<>'Active', 'partner not active until the signed Agreement is approved'; end $$;
 select activate_partner('ELP-DLR-0004') as certcode \gset
 select set_config('t.cert', :'certcode', false);
 do $$ begin begin update agreements set status='Sent' where id=current_setting('t.agr')::uuid; raise exception 'reopening signed allowed'; exception when raise_exception then if sqlerrm like '%allowed' then raise; end if; end; end $$;
 reset role;
-do $$ begin assert (select status from partners where id='ELP-DLR-0004')='Active', 'partner active after the signed MOU is approved'; end $$;
+do $$ begin assert (select status from partners where id='ELP-DLR-0004')='Active', 'partner active after the signed Agreement is approved'; end $$;
 select pg_temp.as_user(null); set role anon;
 do $$ begin assert (select valid from verify_certificate(lower(current_setting('t.cert'))))=true, 'public verify works'; assert (select count(*) from verify_certificate('NOSUCHCODE'))=0, 'unknown code not valid'; begin assert (select count(*) from certificates)=0, 'anon cannot list certificates'; exception when insufficient_privilege then null; end; end $$;
 reset role;

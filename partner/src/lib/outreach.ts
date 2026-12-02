@@ -79,3 +79,6 @@ export function waMessage(l: { name?: string | null; district: string }): string
   return `Hello${l.name ? " " + l.name : ""}, this is EarthLabs Innovative Products, Vadodara. We make herbal, eco-conscious hand wash and cleaning products and are appointing authorised dealers in ${l.district}. May we call you to explain how the dealer programme works? Appointment follows registration checks, a Dealer Agreement and company approval.\n\nBrochure: ${BROCHURE_URL}\nShort video: ${VIDEO_URL}\n\nIf you would rather not hear from us, reply STOP.`;
 }
 export const waLink = (phone: string | null | undefined, msg: string): string | null => { const n = waNumber(phone); return n ? `https://wa.me/${n}?text=${encodeURIComponent(msg)}` : null; };
+
+/** How a district is stored on a lead: plain for Gujarat, "District, State" anywhere else (two states can share a district name). */
+export const areaLabel = (district: string, state: string): string => (state.toLowerCase() === "gujarat" ? district : `${district}, ${state}`);

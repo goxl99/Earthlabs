@@ -1,20 +1,19 @@
 "use client";
 import { useState } from "react";
 import { callFn } from "@/lib/fn";
-import { buildContext, mailtoLink, riskyIn, MODE_LABEL, type Advice, type Mode } from "@/lib/territoryAi";
+import { buildContext, buildStateContext, mailtoLink, riskyIn, MODE_LABEL, type Advice, type Mode } from "@/lib/territoryAi";
 import type { CoverageData } from "@/components/Coverage";
 import type { Lvl } from "@/lib/geo";
 import { Msg } from "@/components/ui";
 import Link from "next/link";
 
 /** AI sales, distribution and export advisor for the area on the map. It advises only: nothing is sent or changed from here. */
-export default function TerritoryAI({ lvl, data, district }: { lvl: Lvl; data: CoverageData; district?: string | null }) {
+export default function TerritoryAI({ lvl, data, district, state }: { lvl?: Lvl; data?: CoverageData; district?: string | null; state?: { name: string; partners: { state?: string | null; district: string; status: string; type_code: string }[] } }) {
   const [open, setOpen] = useState(false); const [mode, setMode] = useState<Mode>("find_dealers"); const [q, setQ] = useState("");
   const [lead, setLead] = useState({ name: "", business: "", email: "", notes: "" }); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [adv, setAdv] = useState<Advice | null>(null); const [done, setDone] = useState<Mode | null>(null); const [note, setNote] = useState("");
-  const scope: Lvl = district ? { ...lvl, d: district } : lvl;
   async function run(m: Mode) {
     setMode(m); setErr(""); setNote(""); setAdv(null); setBusy(true);
-    const { cut, ...ctx } = buildContext(scope, data.counts, data.pot);
+    const { cut, ...ctx } = state ? buildStateContext(state.name, state.partners) : buildContext(district ? { ...lvl!, d: district } : lvl!, data!.counts, data!.pot);
     const r = await callFn("territory-ai", { mode: m, question: q, lead: { name: lead.name, business: lead.business, district: district ?? "", notes: lead.notes }, ctx });
     setBusy(false);
     if (!r.ok) return setErr(r.error ?? "The advisor could not answer");
@@ -24,9 +23,9 @@ export default function TerritoryAI({ lvl, data, district }: { lvl: Lvl; data: C
   const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => setNote("Copied."), () => setNote("Copy was blocked here. Select the text and copy it."));
   return (<div className="card flat" style={{ marginBottom: 10 }}>
     <div className="row"><h2 style={{ margin: 0 }}>✦ AI sales &amp; distribution advisor</h2><div className="sp" /><button className="btn sm" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Hide" : "Open"}</button></div>
-    <p className="mini" style={{ margin: "4px 0 0" }}>Finds where to recruit dealers, drafts the first e-mail, and helps plan export. Works on the area selected above{district ? ` (${district})` : ""}. It only advises: nothing is sent or changed from here.</p>
+    <p className="mini" style={{ margin: "4px 0 0" }}>Finds where to recruit dealers, drafts the first e-mail, and helps plan export. Works on {state ? state.name : "the area selected above"}{district ? ` (${district})` : ""}.{state ? " Ask it which districts to start with and how to split territories here." : ""} It only advises: nothing is sent or changed from here.</p>
     {open && <div style={{ marginTop: 8 }}>
-      <p className="note" style={{ margin: "0 0 8px" }}>Want real dealers with contact details and automatic first e-mails? Use <Link href={`/outreach/${district ? "?d=" + encodeURIComponent(district) : ""}`}><b>Dealer Outreach</b></Link>: the AI searches the web for dealers of similar products, you approve, and it sends and tracks replies.</p>
+      <p className="note" style={{ margin: "0 0 8px" }}>Want real dealers with contact details and automatic first e-mails? Use <Link href={`/outreach/${state ? "?s=" + encodeURIComponent(state.name) + (district ? "&d=" + encodeURIComponent(district) : "") : district ? "?d=" + encodeURIComponent(district) : ""}`}><b>Dealer Outreach</b></Link>: the AI searches the web for dealers of similar products, you approve, and it sends and tracks replies.</p>
       <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>{(["find_dealers", "outreach", "export", "ask"] as Mode[]).map((m) => <button key={m} className={"btn sm" + (mode === m ? "" : " out")} aria-pressed={mode === m} onClick={() => { setMode(m); setAdv(null); setErr(""); setNote(""); }}>{MODE_LABEL[m]}</button>)}</div>
       {needsLead && <div className="grid g2" style={{ marginTop: 8 }}>
         <label className="mini">Lead&apos;s name<input value={lead.name} onChange={(e) => setLead({ ...lead, name: e.target.value })} maxLength={80} /></label>

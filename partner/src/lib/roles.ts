@@ -31,7 +31,6 @@ export const NAV: NavItem[] = [
   { key: "bom", href: "/bom/", label: "Material planning", icon: "▥", group: "Commercial", module: "bom", roles: ["super_admin", "accounts", "warehouse"] },
   { key: "fin", href: "/invoices/", label: "Invoices & Payments", icon: "₹", group: "Commercial", module: "invoices", roles: ["super_admin", "accounts", "sales"] },
   { key: "dmat", href: "/dealer-material/", label: "Material to dealers", icon: "⇄", group: "Intelligence", roles: STAFF },
-  { key: "india", href: "/india/", label: "India map", icon: "◍", group: "Partners", roles: STAFF },
   { key: "recall", href: "/recall/", label: "Batch recall search", icon: "↺", group: "Intelligence", roles: STAFF },
   { key: "wa", href: "/broadcast/", label: "WhatsApp actions", icon: "✆", group: "Partners", roles: STAFF },
   { key: "asm", href: "/asm/", label: "ASM territories", icon: "⚑", group: "Admin", roles: ["super_admin"] },

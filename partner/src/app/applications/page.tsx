@@ -6,6 +6,7 @@ import Drawer from "@/components/Drawer";
 import { callFn } from "@/lib/fn";
 import { supabase } from "@/lib/supabase";
 import { Badge, Msg, when } from "@/components/ui";
+import { statusLabel } from "@/lib/status";
 import { askForm, askReason, notify } from "@/lib/dialog";
 import { CATS, GJ } from "@/lib/geo";
 import { REG_Q, REG_DOCS, answer, docsReceived, reviewApplication, type AppRow, type PartnerLite, type DocRow } from "@/lib/appreview";
@@ -112,7 +113,7 @@ function Inner({ role }: { role: string }) {
   const body = (a: App) => {
     const r = reviews.get(a.id)!, qs = REG_Q[a.type_code] ?? [], mine = docs[a.id] ?? [], tracked = docsReceived(a, mine) != null, req = REG_DOCS[a.type_code] ?? [];
     return (<>
-      <div className="row"><Badge kind={kind(a.status)}>{a.status}</Badge><Chip c={a.type_code} />{a.partner_id && <Badge kind="good">Partner ID {a.partner_id}</Badge>}</div>
+      <div className="row"><Badge kind={kind(a.status)}>{statusLabel(a.status)}</Badge><Chip c={a.type_code} />{a.partner_id && <Badge kind="good">Partner ID {a.partner_id}</Badge>}</div>
       {["Documents submitted", "Field verification"].includes(a.status) && !canApprove && <div className="note">Final approval stays with authorised EarthLabs management. Your role ({role.replace("_", " ")}) can verify and recommend, not approve.</div>}
       {["Agreement pending", "MOU signed"].includes(a.status) && <div className="note">Approved. The rest happens on Agreements &amp; Certificates: prepare and send the Dealer Agreement, then approve the signed copy to activate the partner.</div>}
       <div className="note ai"><b>✦ AI application review</b> <span className="mini">(rule-based on the answers below; the recommendation never approves anything)</span><p style={{ margin: "6px 0 0" }}>{r.summary}</p></div>
@@ -134,7 +135,7 @@ function Inner({ role }: { role: string }) {
         : <><div className="mini">Documents are requested after the first review and uploaded by the applicant from the tracking page. Required for a {CATS[a.type_code]?.s}:</div>{req.map((k) => <div className="check" key={k}><span>⬜</span><div>{k}</div></div>)}</>}
       {(a.reputation != null || a.reg_verified != null || a.field_note) && <><h3 style={{ marginTop: 12 }}>Field verification record</h3><table className="t"><tbody><tr><td>Registration verified</td><td>{a.reg_verified == null ? "—" : a.reg_verified ? "Yes" : "No"}</td></tr><tr><td>Market reputation</td><td>{a.reputation ?? "—"}</td></tr><tr><td>Field note</td><td>{a.field_note ?? "—"}</td></tr></tbody></table></>}
       <h3 style={{ marginTop: 12 }}>History</h3>
-      <div className="tl">{(a.history ?? []).map((h, i) => <div key={i}><b>{h.status}</b>{h.note ? `: ${h.note}` : ""}<br /><small>{when(h.at)} · {h.by}</small></div>)}<div><b>Application submitted</b><br /><small>{when(a.created_at)} · {a.contact_name}</small></div></div>
+      <div className="tl">{(a.history ?? []).map((h, i) => <div key={i}><b>{statusLabel(h.status)}</b>{h.note ? `: ${h.note}` : ""}<br /><small>{when(h.at)} · {h.by}</small></div>)}<div><b>Application submitted</b><br /><small>{when(a.created_at)} · {a.contact_name}</small></div></div>
       {a.reason && <div className="note bad"><b>Reason:</b> {a.reason}</div>}
       {a.partner_id && <p style={{ marginTop: 10 }}><Link className="btn sm" href={`/partners/view/?id=${a.partner_id}`}>Open partner profile</Link></p>}
     </>);
@@ -150,7 +151,7 @@ function Inner({ role }: { role: string }) {
       <div className="sp" /><select aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}><option value="all">All categories</option>{["DLR", "DST", "STK", "INS"].map((c) => <option key={c} value={c}>{CATS[c].s}</option>)}</select></div>
     <div className="tw"><table className="t"><thead><tr><th>ID</th><th>Applicant</th><th>Category</th><th>District</th><th>Submitted</th><th className="n">Complete</th><th>Status</th><th>Flags</th></tr></thead>
       <tbody>{list.map((a) => { const r = reviews.get(a.id)!; return (<tr key={a.id} tabIndex={0} style={{ cursor: "pointer" }} onClick={() => setOpen(a.id)} onKeyDown={(e) => e.key === "Enter" && setOpen(a.id)}>
-        <td>{ref(a)}</td><td><b>{a.business_name}</b><div className="mini">{a.contact_name}</div></td><td><Chip c={a.type_code} /></td><td>{a.district}</td><td>{when(a.created_at)}</td><td className="n">{r.comp}%</td><td><Badge kind={kind(a.status)}>{a.status}</Badge></td>
+        <td>{ref(a)}</td><td><b>{a.business_name}</b><div className="mini">{a.contact_name}</div></td><td><Chip c={a.type_code} /></td><td>{a.district}</td><td>{when(a.created_at)}</td><td className="n">{r.comp}%</td><td><Badge kind={kind(a.status)}>{statusLabel(a.status)}</Badge></td>
         <td>{r.risks.length ? <Badge kind={r.crit ? "crit" : "warn"}>{r.risks.length}</Badge> : "—"}</td></tr>); })}
         {list.length === 0 && <tr><td colSpan={8}>Nothing here.</td></tr>}</tbody></table></div>
     {cur && <Drawer title={cur.business_name} sub={`${ref(cur)} · ${CATS[cur.type_code]?.n} · ${cur.district}`} foot={foot(cur)} onClose={() => setOpen(null)}>{body(cur)}</Drawer>}

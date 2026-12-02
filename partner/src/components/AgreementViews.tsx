@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { when } from "@/components/ui";
 import { docxToText } from "@/lib/mou";
 import { MOU_TEMPLATE_TEXT } from "@/lib/mouTemplateText";
+import { DISTRIBUTOR_TEMPLATE_TEXT } from "@/lib/mouDistributorText";
 
 export type Tpl = { id: string; name: string; version: number; type_code: string | null; active: boolean; storage_path: string };
 type Ex = { id: string; partner_id: string; status: string; sent_at: string | null; signed_at: string | null; signed_path: string | null; mou_pdf_path: string | null; mou_body: string | null };
@@ -61,6 +62,7 @@ export function ExistingAgreements({ refresh, say }: { refresh: number; say: (m:
 /** Templates: the built-in standard wording plus every uploaded template, with view, download and retire. */
 export function TemplateList({ tp, isSuper, reload, say }: { tp: Tpl[]; isSuper: boolean; reload: () => void; say: (m: string, bad?: boolean) => void }) {
   const [shown, setShown] = useState<{ title: string; text: string; note?: string } | null>(null); const [busy, setBusy] = useState("");
+  async function viewStdDst() { setShown({ title: "Standard Distributor Agreement wording", text: DISTRIBUTOR_TEMPLATE_TEXT, note: "The built-in wording for distributors. Words in {{double braces}} are filled from the fields on each agreement." }); }
   async function viewStd() { setShown({ title: "Standard Dealer Agreement wording", text: MOU_TEMPLATE_TEXT, note: "The built-in wording. Words in {{double braces}} are filled from the fields on each agreement." }); }
   async function viewTpl(t: Tpl) {
     const ext = t.storage_path.toLowerCase().split(".").pop() ?? ""; setBusy(t.id);
@@ -75,7 +77,8 @@ export function TemplateList({ tp, isSuper, reload, say }: { tp: Tpl[]; isSuper:
   const ext = (t: Tpl) => (t.storage_path.split(".").pop() ?? "").toUpperCase();
   return (<>
     <div className="tw"><table className="t"><thead><tr><th>Template</th><th>Applies to</th><th>File</th><th>Status</th><th></th></tr></thead><tbody>
-      <tr><td><b>Standard Dealer Agreement</b> <span className="mini">(built in)</span></td><td>All types</td><td>Text</td><td>Active</td><td><button className="btn out" onClick={viewStd}>View</button></td></tr>
+      <tr><td><b>Standard Dealer Agreement</b> <span className="mini">(built in)</span></td><td>Dealers and other partners</td><td>Text</td><td>Active</td><td><button className="btn out" onClick={viewStd}>View</button></td></tr>
+      <tr><td><b>Standard Distributor Agreement</b> <span className="mini">(built in)</span></td><td>Distributors</td><td>Text</td><td>Active</td><td><button className="btn out" onClick={viewStdDst}>View</button></td></tr>
       {tp.map((t) => <tr key={t.id}><td>{t.name} v{t.version}</td><td>{t.type_code ?? "All types"}</td><td>{ext(t)}</td><td>{t.active ? "Active" : "Retired"}</td>
         <td><button className="btn out" disabled={busy === t.id} onClick={() => viewTpl(t)}>{busy === t.id ? "Opening…" : "View"}</button>{" "}<button className="btn out" onClick={() => openFile(t.storage_path, say, `${t.name.replace(/[^\w.-]+/g, "-")}.${ext(t).toLowerCase()}`)}>Download</button>{isSuper && <>{" "}<button className="btn out" onClick={() => toggle(t)}>{t.active ? "Retire" : "Make active"}</button></>}</td></tr>)}
       {tp.length === 0 && <tr><td colSpan={5} className="mini">No uploaded templates yet. The standard wording above is used until you add one.</td></tr>}

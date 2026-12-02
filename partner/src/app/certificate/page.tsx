@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { qrSvg, verifyUrl } from "@/lib/qr";
+import { aOrAn, agreementName } from "@/lib/status";
 
 type V = { valid: boolean; partner_id: string; partner_name: string; type_name: string; district: string; state: string | null; address: string | null; issued_at: string; cert_no: string; company: string; company_address: string; valid_till: string };
 const longDate = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
@@ -33,6 +34,7 @@ export default function Certificate() {
       .cert .sub { font-size: 4.2mm; color: #b8923a; letter-spacing: .3em; font-family: system-ui, sans-serif; margin-bottom: 4mm }
       .cert .nm { font-size: 11mm; font-weight: 700; margin: 1.5mm 0; border-bottom: .4mm solid #b8923a; padding: 0 12mm 1.5mm }
       .cert p { margin: 1.6mm 0; font-size: 4.6mm; line-height: 1.5 }
+      .cert .fine { font-family: system-ui, sans-serif; font-size: 3.2mm; color: #55625f; margin-top: 3mm; max-width: 190mm }
       .cert .meta { display: flex; gap: 16mm; margin-top: 4mm; font-family: system-ui, sans-serif; font-size: 3.7mm }
       .cert .meta b { display: block; font-size: 4.4mm; color: #13595a; margin-top: .6mm }
       .cert .bot { position: absolute; left: 14mm; right: 14mm; bottom: 7mm; display: flex; justify-content: center; align-items: flex-end; font-family: system-ui, sans-serif; font-size: 3.4mm }
@@ -53,8 +55,9 @@ export default function Certificate() {
         <div className="sub">AUTHORISED {kind.toUpperCase()}</div>
         <p>This is to certify that</p>
         <div className="nm">{v.partner_name}</div>
-        <p>is appointed as an <b>{v.type_name}</b> of {v.company || "EarthLabs Innovative Products Pvt. Ltd."} for <b>{v.district}{v.state ? `, ${v.state}` : ""}</b>,<br />to sell EarthLabs herbal and eco-conscious hand wash and cleaning products under the terms of the signed Memorandum of Understanding.</p>
+        <p>is appointed as {aOrAn(v.type_name)} <b>{v.type_name}</b> of {v.company || "EarthLabs Innovative Products Pvt. Ltd."} for <b>{v.district}{v.state ? `, ${v.state}` : ""}</b>,<br />to sell EarthLabs herbal and eco-conscious hand wash and cleaning products, under the terms of the signed <b>{agreementName(v.type_name)}</b>.</p>
         <div className="meta"><div>Partner ID<b>{v.partner_id}</b></div><div>Certificate No.<b>{v.cert_no}</b></div><div>Date of issue<b>{longDate(v.issued_at)}</b></div><div>Valid till<b>{longDate(v.valid_till)}</b></div></div>
+        <p className="fine">This certificate is valid only while the {agreementName(v.type_name)} is in force and the partner is active. It does not give exclusive rights unless the Agreement says so. Check it any time on the verification page.</p>
         <div className="bot">
           <div className="qr" dangerouslySetInnerHTML={{ __html: qr }} />
         </div>

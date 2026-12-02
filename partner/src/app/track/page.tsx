@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { callFn } from "@/lib/fn";
 import { Field, Msg, when } from "@/components/ui";
 import PublicShell from "@/components/PublicShell";
+import { statusLabel } from "@/lib/status";
 import { askForm, askConfirm, askReason } from "@/lib/dialog";
 
 type Row = { status: string; business_name: string; type_code: string; reason: string | null; partner_id: string | null; created_at: string; ref_no?: string };
@@ -70,7 +71,7 @@ export default function Track() {
       {row === null && <div style={{ marginTop: 12 }}><Msg>No application found for these details.</Msg></div>}
       {row && <div style={{ marginTop: 12 }}>
         {showDocs && <p><button className="btn" style={{ opacity: tab === "status" ? 1 : 0.55 }} onClick={() => setTab("status")}>Status</button>{" "}<button className="btn" style={{ opacity: tab === "docs" ? 1 : 0.55 }} onClick={() => setTab("docs")}>Documents{ds?.can_upload ? " (action needed)" : ""}</button></p>}
-        {tab === "status" && <Msg kind={["Approved", "Agreement pending", "MOU signed"].includes(row.status) ? "ok" : "note"}><b>{row.business_name}</b>{row.ref_no ? ` (${row.ref_no})` : ""}: <b>{row.status}</b>. Received {when(row.created_at)}.{row.reason ? ` Note from EarthLabs: ${row.reason}.` : ""}{row.partner_id ? ` Your Partner ID is ${row.partner_id}.` : ""}<br />{NEXT[row.status] ?? ""}</Msg>}
+        {tab === "status" && <Msg kind={["Approved", "Agreement pending", "MOU signed"].includes(row.status) ? "ok" : "note"}><b>{row.business_name}</b>{row.ref_no ? ` (${row.ref_no})` : ""}: <b>{statusLabel(row.status)}</b>. Received {when(row.created_at)}.{row.reason ? ` Note from EarthLabs: ${row.reason}.` : ""}{row.partner_id ? ` Your Partner ID is ${row.partner_id}.` : ""}<br />{NEXT[row.status] ?? ""}</Msg>}
         {tab === "docs" && ds && <div>
           {ds.can_upload ? <p>Upload each document (PDF, JPG or PNG, up to 8 MB). You can replace a file before you submit. When all are uploaded, press <b>Submit documents</b>.</p> : <p>Your documents are with our team for review.</p>}
           {row.reason && ds.can_upload && <Msg kind="bad">What we need: {row.reason}</Msg>}

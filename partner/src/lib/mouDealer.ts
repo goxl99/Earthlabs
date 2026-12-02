@@ -1,5 +1,6 @@
 // Builds the Dealer Agreement text from the approved template. Staff can edit every field and then the full text before the PDF is made.
 import { MOU_TEMPLATE_TEXT } from "./mouTemplateText";
+import { DISTRIBUTOR_TEMPLATE_TEXT } from "./mouDistributorText";
 
 export type MouField = { key: string; label: string; group: "Parties" | "Signatories" | "Territory and term" | "Targets (Schedule B)" | "Money and clauses"; hint?: string; kind?: "text" | "area" | "select"; options?: string[] };
 export const NA = "Not applicable";
@@ -72,5 +73,9 @@ export function fillText(raw: string, v: Values): { text: string; missing: strin
   });
   return { text, missing: [...new Set(missing)] };
 }
-export const buildMou = (v: Values) => fillText(MOU_TEMPLATE_TEXT, v);
+/** The standard wording for a partner type: Distributor Agreement for distributors, Dealer Agreement for everyone else. */
+export const templateFor = (type?: string | null): string => (type === "DST" ? DISTRIBUTOR_TEMPLATE_TEXT : MOU_TEMPLATE_TEXT);
+/** The word for the partner in screens and file names: Distributor, Dealer. */
+export const roleWord = (type?: string | null): string => (type === "DST" ? "Distributor" : "Dealer");
+export const buildMou = (v: Values, type?: string | null) => fillText(templateFor(type), v);
 export const missingLabels = (keys: string[]) => keys.map((k) => MOU_FIELDS.find((f) => f.key === k)?.label ?? k);

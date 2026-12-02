@@ -13,6 +13,7 @@ import { askForm, askConfirm, notify, dialogFiles } from "@/lib/dialog";
 type SRep = { dealer_id: string; week_start: string; sku: string; sold_units: number; on_hand_units: number; submitted_at: string };
 type Dash = { dealers: number; active_dealers: number; orders_total: number; orders_direct: number; orders_generated: number; pending_fulfilment: number; billed: number; collected: number; outstanding: number; overdue: number; credit_exposure: number; low_stock: number };
 type Ref = { id: number; business_name: string; contact_name: string | null; phone: string; email: string | null; state: string | null; district: string | null; status: string; token: string; created_at: string };
+type CPos = { enabled: boolean; blocked: boolean; approval: string | null; limit: number; days: number; outstanding: number; overdue: number; available: number };
 type Dealer = { id: string; name: string; district: string; status: string; orders_90d: number; billed_90d: number };
 type Ord = { id: string; dealer_id: string; status: string; total: number; order_source: string; created_at: string };
 type OL = { order_id: string; sku: string; units: number; unit_price: number; dispatched_units: number };
@@ -23,7 +24,7 @@ type Inv = { doc_no: string | null; file_name: string | null; file_path: string 
 
 function Inner({ me }: { me: string }) {
   const [d, setD] = useState<Dash | null>(null); const [dealers, setDealers] = useState<Dealer[]>([]);
-  const [ords, setOrds] = useState<Ord[]>([]); const [ols, setOls] = useState<OL[]>([]); const [stock, setStock] = useState<St[]>([]); const [lv, setLv] = useState<Lv[]>([]); const [invs, setInvs] = useState<Inv[]>([]); const [dsps, setDsps] = useState<Dsp[]>([]); const [srep, setSrep] = useState<SRep[]>([]); const [mine, setMine] = useState<SRep[]>([]); const [contacts, setContacts] = useState<Record<string, { name: string; contact_name: string | null; email: string | null; phone: string | null }>>({}); const [refs, setRefs] = useState<Ref[]>([]); const [names, setNames] = useState<Record<string, string>>({}); const [recv, setRecv] = useState<{ sku: string; batch_ref: string; delta: number; note: string | null; order_id: string | null; at: string }[]>([]); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [ords, setOrds] = useState<Ord[]>([]); const [ols, setOls] = useState<OL[]>([]); const [stock, setStock] = useState<St[]>([]); const [lv, setLv] = useState<Lv[]>([]); const [invs, setInvs] = useState<Inv[]>([]); const [dsps, setDsps] = useState<Dsp[]>([]); const [srep, setSrep] = useState<SRep[]>([]); const [mine, setMine] = useState<SRep[]>([]); const [cpos, setCpos] = useState<Record<string, CPos>>({}); const [contacts, setContacts] = useState<Record<string, { name: string; contact_name: string | null; email: string | null; phone: string | null }>>({}); const [refs, setRefs] = useState<Ref[]>([]); const [names, setNames] = useState<Record<string, string>>({}); const [recv, setRecv] = useState<{ sku: string; batch_ref: string; delta: number; note: string | null; order_id: string | null; at: string }[]>([]); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const load = useCallback(async () => {
     setD(((await supabase.rpc("distributor_dashboard")).data as Dash) ?? null);
     const ds = ((await supabase.rpc("my_network")).data as Dealer[]) ?? []; setDealers(ds);
@@ -36,6 +37,7 @@ function Inner({ me }: { me: string }) {
     setSrep(((await supabase.from("dealer_stock_reports").select("dealer_id,week_start,sku,sold_units,on_hand_units,submitted_at").order("week_start", { ascending: false }).limit(500)).data as SRep[]) ?? []);
     setMine(((await supabase.from("distributor_stock_reports").select("distributor_id,week_start,sku,sold_units,on_hand_units,submitted_at").eq("distributor_id", me).order("week_start", { ascending: false }).limit(200)).data as unknown as SRep[]) ?? []);
     setRecv(((await supabase.from("distributor_stock_moves").select("sku,batch_ref,delta,note,order_id,at").eq("distributor_id", me).eq("reason", "receipt").order("at", { ascending: false }).limit(50)).data as typeof recv) ?? []);
+    setCpos(Object.fromEntries(await Promise.all(ds.map(async (x) => [x.id, ((await supabase.rpc("dealer_credit_position", { dealer: x.id })).data as CPos) ?? null] as const))));
     setContacts(Object.fromEntries((((await supabase.rpc("my_dealer_contacts")).data as { id: string; name: string; contact_name: string | null; email: string | null; phone: string | null }[]) ?? []).map((c) => [c.id, c])));
     setRefs(((await supabase.from("dealer_referrals").select("id,business_name,contact_name,phone,email,state,district,status,token,created_at").eq("distributor_id", me).order("created_at", { ascending: false }).limit(100)).data as Ref[]) ?? []);
     setNames(Object.fromEntries((((await supabase.from("skus").select("sku,name").limit(500)).data as { sku: string; name: string }[]) ?? []).map((k) => [k.sku, k.name])));
@@ -106,6 +108,18 @@ function Inner({ me }: { me: string }) {
     const c = contacts[dealerId]; if (!c?.email) { setMsg({ ok: false, t: "This dealer has no e-mail on file. Ask EarthLabs to add it, or call the dealer." }); return false; }
     window.location.href = `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; return true;
   }
+  async function setCredit(x: Dealer) {
+    const c = cpos[x.id];
+    const f = await askForm(`Credit terms for ${x.name}`, [
+      { name: "en", label: "Give this dealer credit?", type: "select", options: ["Yes", "No"], value: c?.enabled ? "Yes" : "No" },
+      { name: "lim", label: "Credit limit (Rs)", type: "number", min: 0, value: c?.limit ?? 0 }, { name: "days", label: "Credit days", type: "number", min: 0, value: c?.days ?? 0 },
+      { name: "terms", label: "Special terms (optional)" },
+    ], { ok: "Save credit terms", intro: "You decide whether this dealer gets credit. EarthLabs only sets the overall maximum, and a limit above its approval level is sent to EarthLabs for a quick check." });
+    if (!f) return;
+    const { data, error } = await supabase.rpc("set_dealer_credit", { dealer: x.id, en: f.en === "Yes", lim: Number(f.lim || 0), days: Number(f.days || 0), opening: 0, deposit: 0, terms: f.terms || null });
+    done(error, data === "Pending" ? "Saved. This limit needs EarthLabs approval before credit opens." : "Credit terms saved");
+  }
+  async function blockCredit(x: Dealer, blocked: boolean) { const { error } = await supabase.rpc("set_dealer_credit_block", { dealer: x.id, blocked_: blocked }); done(error, blocked ? "Credit paused for this dealer" : "Credit resumed"); }
   async function remind(i: Inv) {
     const f = await askForm(`Payment reminder for ${i.id}`, [{ name: "note", label: "Message to the dealer (optional)" }], { ok: "Send reminder", intro: "The dealer sees this in the portal notifications (the bell). To e-mail the dealer too, your own mail app opens with the message ready, so it goes from your own e-mail ID, not from EarthLabs." });
     if (!f) return; const { error } = await supabase.rpc("remind_dealer_payment", { dealer: i.dealer_id, inv_id: i.id, note: f.note || null });
@@ -165,6 +179,11 @@ function Inner({ me }: { me: string }) {
     <div className="card"><table><thead><tr><th>Dealer</th><th>Status</th><th>Orders (90 d)</th><th></th></tr></thead><tbody>
       {dealers.map((x) => <tr key={x.id}><td><b>{x.name}</b><div className="mini">{x.id} · {x.district}</div></td><td>{x.status}</td><td>{x.orders_90d}</td><td style={{ whiteSpace: "nowrap" }}><button className="btn sm" onClick={() => mailDealer(x.id, "", "")}>E-mail dealer</button> <button className="btn sm" onClick={() => ask(x)}>Ask EarthLabs</button></td></tr>)}
       {dealers.length === 0 && <tr><td colSpan={4}>No dealers are linked to you yet. Refer a dealer; EarthLabs verifies, approves and links them.</td></tr>}</tbody></table></div>
+    <h2>Dealer credit</h2><p className="sub">You decide whether each dealer gets credit, how much and for how many days. Dealers see these terms on their own Offers &amp; credit screen.</p>
+    <div className="card"><table><thead><tr><th>Dealer</th><th>Credit</th><th className="n">Limit</th><th className="n">Days</th><th className="n">Outstanding</th><th className="n">Available</th><th></th></tr></thead><tbody>
+      {dealers.map((x) => { const c = cpos[x.id]; return <tr key={x.id}><td><b>{x.name}</b><div className="mini">{x.id}</div></td><td>{!c ? "—" : c.blocked ? "Paused" : c.approval === "Pending" ? "Waiting for EarthLabs approval" : c.enabled ? "Open" : "No credit"}{c && c.overdue > 0 && <div className="mini" style={{ color: "#b3261e" }}>Overdue {inr(c.overdue)}</div>}</td><td className="n">{c?.enabled ? inr(c.limit) : "—"}</td><td className="n">{c?.enabled ? c.days : "—"}</td><td className="n">{c ? inr(c.outstanding) : "—"}</td><td className="n">{c?.enabled && !c.blocked ? inr(c.available) : "—"}</td>
+        <td style={{ whiteSpace: "nowrap" }}><button className="btn sm" onClick={() => setCredit(x)}>Set credit terms</button>{c?.enabled && <> <button className="btn sm" onClick={() => blockCredit(x, !c.blocked)}>{c.blocked ? "Resume credit" : "Pause credit"}</button></>}</td></tr>; })}
+      {dealers.length === 0 && <tr><td colSpan={7}>No dealers are linked to you yet.</td></tr>}</tbody></table></div>
     <h2>Dealer referrals <button className="btn sm" onClick={addDealer}>New referral link</button></h2>
     <p className="sub">Every registration link you make stays here. Open it again, copy it, send it on WhatsApp, or make a fresh one.</p>
     <div className="card"><table><thead><tr><th>Dealer</th><th>Mobile / e-mail</th><th>Status</th><th>Made on</th><th>Registration link</th></tr></thead><tbody>

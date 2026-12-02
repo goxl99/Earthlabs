@@ -5,6 +5,7 @@ import Shell from "@/components/Shell";
 import { supabase } from "@/lib/supabase";
 import { Badge, Kpi, Msg, when } from "@/components/ui";
 import { inr } from "@/lib/orders";
+import DistributorCredit from "@/components/DistributorCredit";
 import { benefitText, conditions, creditSummary, type MyCredit, type Offer } from "@/lib/offers";
 
 function Inner() {
@@ -35,4 +36,10 @@ function Inner() {
         <tbody>{credit.ladder.map((l, i) => <tr key={l.n} style={i === credit.level ? { background: "var(--mint)" } : undefined}><td>{i}. {l.n}{i === credit.level && <> <Badge kind="info">You are here</Badge></>}</td><td className="n">{l.limit ? inr(l.limit) : "Pay before dispatch"}</td><td className="n">{l.days || "n/a"}</td><td className="n">{l.min || "n/a"}</td></tr>)}</tbody></table></div></div>}
   </>);
 }
-export default function Page() { return <Shell page="offers">{(p) => (p.role === "dealer" || p.role === "distributor" ? <Inner /> : <div className="note">Offers &amp; credit is a partner screen. Staff manage offers under Products &amp; pricing and credit under Procurement.</div>)}</Shell>; }
+function Gate({ role, pid }: { role: string; pid: string | null }) {
+  const [ds, setDs] = useState<boolean | null>(role === "dealer" && pid ? null : false);
+  useEffect(() => { if (role === "dealer" && pid) supabase.rpc("relationship_at", { pid }).then(({ data }) => setDs(!!data)); }, [role, pid]);
+  if (ds === null) return <p>Loading…</p>;
+  return ds && pid ? <DistributorCredit pid={pid} /> : <Inner />;
+}
+export default function Page() { return <Shell page="offers">{(p) => (p.role === "dealer" || p.role === "distributor" ? <Gate role={p.role} pid={p.partner_id} /> : <div className="note">Offers &amp; credit is a partner screen. Staff manage offers under Products &amp; pricing and credit under Procurement.</div>)}</Shell>; }

@@ -36,7 +36,7 @@ do $$ begin assert (select count(*) from audit_log where table_name='settings' a
 
 -- ===================== B. MY NETWORK =====================
 select pg_temp.as_user('00000000-0000-0000-0000-000000000004'); set role authenticated;
-select pg_temp.fails($q$select set_partner_parent('ELP-DLR-0002','ELP-DLR-0001')$q$, 'Only Super Admin or Sales');
+select pg_temp.fails($q$select set_partner_parent('ELP-DLR-0002','ELP-DLR-0001')$q$, 'Only EarthLabs');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-000000000002'); set role authenticated;
 select pg_temp.fails($q$select set_partner_parent('ELP-DLR-0002','ELP-DLR-0002')$q$, 'own parent');
@@ -235,7 +235,7 @@ update settings set value = '{"enabled":false}' where key = 'whatsapp';
 
 -- ===================== H. GRANTS =====================
 do $$ declare f text; begin
-  foreach f in array array['set_module(text,boolean)','set_partner_parent(text,text)','my_network()','create_rfq(text,numeric,date,text[],text)','close_rfq(text)','submit_quote(text,numeric,int,date)','award_quote(bigint)','vendor_scorecard(text)','set_bom(text,text,numeric)','plan_materials(jsonb,date)','suggest_score_inputs(text,date)','module_enabled(text)','my_modules()'] loop
+  foreach f in array array['set_module(text,boolean)','set_partner_parent(text,text,text)','my_network()','create_rfq(text,numeric,date,text[],text)','close_rfq(text)','submit_quote(text,numeric,int,date)','award_quote(bigint)','vendor_scorecard(text)','set_bom(text,text,numeric)','plan_materials(jsonb,date)','suggest_score_inputs(text,date)','module_enabled(text)','my_modules()'] loop
     assert not has_function_privilege('anon', 'public.' || f, 'execute'), 'the logged-out role must not run ' || f;
     assert has_function_privilege('authenticated', 'public.' || f, 'execute'), 'signed-in users may call ' || f;
   end loop;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { creditDecision, creditPosition, parentOn, referralFromSearch, referralLink, runningBalance, sourceLabel } from "../src/lib/hybrid";
+import { dealerActions, isLowStock, parseItems, pendingUnits, suggestReorder, creditDecision, creditPosition, parentOn, referralFromSearch, referralLink, runningBalance, sourceLabel } from "../src/lib/hybrid";
 import { navFor } from "../src/lib/roles";
 
 describe("hybrid distribution model", () => {
@@ -39,5 +39,18 @@ describe("hybrid distribution model", () => {
     expect(navFor("distributor").some((n) => n.key === "pbiz")).toBe(true);
     expect(navFor("dealer").some((n) => n.key === "pbiz")).toBe(false);
     expect(navFor("sales").some((n) => n.key === "pbiz")).toBe(false);
+  });
+  it("dealer orders: the distributor drives the flow and partial dispatch tracks pending units (1,000 ordered: 400 then 300 leaves 300)", () => {
+    expect(dealerActions("Submitted")).toEqual(["accept", "reject"]);
+    expect(dealerActions("Partly Delivered")).toEqual(["dispatch"]);
+    expect(dealerActions("Completed")).toEqual([]);
+    expect(pendingUnits(1000, 400)).toBe(600); expect(pendingUnits(1000, 700)).toBe(300); expect(pendingUnits(1000, 1000)).toBe(0);
+  });
+  it("distributor stock: low-stock flag and reorder suggestion", () => {
+    expect(isLowStock(40, 50)).toBe(true); expect(isLowStock(51, 50)).toBe(false); expect(isLowStock(0, 0)).toBe(false);
+    expect(suggestReorder(40, 50)).toBe(60); expect(suggestReorder(500, 50)).toBe(0);
+  });
+  it("distributor order-for-dealer text is parsed safely", () => {
+    expect(parseItems("A=2, B=5\nC=0, =3, D=x")).toEqual([{ sku: "A", cartons: 2 }, { sku: "B", cartons: 5 }]);
   });
 });

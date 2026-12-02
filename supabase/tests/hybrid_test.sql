@@ -280,4 +280,19 @@ do $$ begin
 end $$;
 update settings set value = '{"enabled": false}' where key = 'whatsapp';
 
+
+-- ===== extra: a dealer who registers through a distributor's referral is linked on approval =====
+reset role;
+select set_config('t.aid', gen_random_uuid()::text, false);
+insert into applications(id, type_code, business_name, contact_name, phone, email, state, district, answers)
+values (current_setting('t.aid')::uuid, 'DLR', 'Linked By Referral', 'Mehul', '9822222222', 'm@m.com', 'Gujarat', 'Rajkot', '{"referral":"ELP-DST-0090"}');
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
+do $$ declare aid uuid := current_setting('t.aid')::uuid; pid text; begin
+  assert (select referred_by from applications where id = aid) = 'ELP-DST-0090', 'referral code is attributed';
+  pid := approve_application(aid, 'DLR', 'Rajkot', false, 1, 5, null);
+  assert public.relationship_at(pid) = 'ELP-DST-0090', 'the dealer is linked to the referring distributor on approval';
+  assert (select parent_id from partners where id = pid) = 'ELP-DST-0090', 'the dealer''s parent distributor is set so the Dealers list shows it';
+end $$;
+reset role;
+do $$ begin assert (select count(*) from notifications where user_id = '00000000-0000-0000-0000-0000000000c1' and title = 'Your referred dealer is approved') = 1, 'the distributor is told'; end $$;
 select 'HYBRID 14 SCENARIOS PASSED' as result;

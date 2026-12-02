@@ -8,6 +8,7 @@ import { canSubmitProof } from "@/lib/money";
 import { actionsFor, inr, STATUS_HELP, type OrderAction, type OrderStatus, type Quote } from "@/lib/orders";
 import { isStaff, type Role } from "@/lib/roles";
 import { askForm, askConfirm, askReason, notify, dialogFiles } from "@/lib/dialog";
+import DealerOrders from "@/components/DealerOrders";
 
 const PAY_MODES = ["Bank transfer (NEFT / RTGS / IMPS)", "UPI", "Cheque / demand draft", "Gateway"];
 
@@ -99,4 +100,11 @@ function Inner({ role }: { role: Role }) {
           <ul>{ev.map((e, i) => <li key={i}>{when(e.at)} · {e.status}{e.note ? ` · ${e.note}` : ""}</li>)}</ul></td></tr>}</>))}
       {orders.length === 0 && <tr><td colSpan={7}>No orders yet.</td></tr>}</tbody></table></div></>);
 }
-export default function Page() { return <Shell page="orders">{(p) => <Inner role={p.role} />}</Shell>; }
+/** A dealer who has a distributor orders from that distributor (dealer_orders); everyone else keeps the EarthLabs order flow unchanged. */
+function Gate({ role, pid }: { role: Role; pid: string | null }) {
+  const [ds, setDs] = useState<boolean | null>(role === "dealer" && pid ? null : false);
+  useEffect(() => { if (role === "dealer" && pid) supabase.rpc("relationship_at", { pid }).then(({ data }) => setDs(!!data)); }, [role, pid]);
+  if (ds === null) return <p>Loading…</p>;
+  return ds ? <DealerOrders /> : <Inner role={role} />;
+}
+export default function Page() { return <Shell page="orders">{(p) => <Gate role={p.role} pid={p.partner_id} />}</Shell>; }

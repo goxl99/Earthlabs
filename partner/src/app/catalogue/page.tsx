@@ -22,17 +22,20 @@ function Inner({ role }: { role: Role }) {
   const [ov, setOv] = useState({ sku: "", type: "DLR", pct: "" }); const [ac, setAc] = useState({ sku: "", pid: "" });
   const say = (t: string, ok = true) => setMsg({ ok, t });
   const [plist, setPlist] = useState<{ id: string; name: string; type_code: string }[]>([]);
+  const [ready, setReady] = useState(false);
   const load = useCallback(async () => {
     const [a, b, c, d, e] = await Promise.all([
       supabase.from("skus").select("sku,name,category,mrp,pack_size,moq,slab,status,restricted").order("sku").limit(500),
       supabase.rpc("price_list"),
       supabase.from("margin_slabs").select("type_code,slab,margin_pct").order("type_code"),
       supabase.from("sku_access").select("sku,partner_id").limit(1000),
-      supabase.from("partners").select("id,name,type_code").order("id").limit(1000),
+      boss ? supabase.from("partners").select("id,name,type_code").order("id").limit(1000) : Promise.resolve({ data: [], error: null }),
     ]);
+    const err = [a, b, c, d, e].find((r) => r.error)?.error; if (err) setMsg({ ok: false, t: "Could not load everything: " + err.message });
+    setReady(true);
     setSkus((a.data as Sku[]) ?? []); setPl((b.data as PL[]) ?? []); setSlabs((c.data as Slab[]) ?? []); setAccess((d.data as Access[]) ?? []); setPlist((e.data as typeof plist) ?? []);
-  }, []);
-  useEffect(() => { load(); }, [load, tab]);
+  }, [boss]);
+  useEffect(() => { load(); }, [load]);
   const types = [...new Set(slabs.map((x) => x.type_code))];
   const done = (error: { message: string } | null, ok: string) => { say(error ? error.message : ok, !error); if (!error) load(); };
 
@@ -45,6 +48,8 @@ function Inner({ role }: { role: Role }) {
 
   return (<><h1>Products &amp; pricing</h1><p className="sub">The one commercial master. Partners see only the price for their own tier and agreement. Every change is written to the audit trail.</p><SubTabs current={{ products: "/catalogue/", skumargins: "/catalogue/#sku-margins", access: "/catalogue/#access", prices: "/catalogue/#prices", margins: "/catalogue/#margins" }[tab]} items={PRICING_TABS} />
     {msg && <Msg kind={msg.ok ? "ok" : "bad"}>{msg.t}</Msg>}
+    {!ready && <div className="card"><p>Loading…</p></div>}
+    {ready && <>
     {tab === "products" && <>
       <div className="card"><table><thead><tr><th>SKU</th><th>Product</th><th>MRP incl. GST</th><th>Pack</th><th>Min cartons</th><th>Status</th><th>Visibility</th>{boss && <th></th>}</tr></thead><tbody>
         {skus.map((k) => (<tr key={k.sku}><td>{k.sku}</td><td>{k.name}<div style={{ fontSize: 12 }}>{k.category}</div></td><td>{inr(k.mrp)}</td><td>{k.pack_size}</td><td>{k.moq}</td><td>{k.status}</td>
@@ -69,6 +74,7 @@ function Inner({ role }: { role: Role }) {
       </>}
     {tab === "margins" && <div className="card"><p>Default margin by partner type and margin group. A SKU-wise override beats this. Dealer (DLR) margin is taken off MRP ÷ 1.18, and the same price applies to a dealer whether he buys from EarthLabs or through a distributor. The Distributor (DST) figure is the service commission off that dealer price, normally 8 to 10 percent. A SKU-wise override beats the default.</p><table><thead><tr><th>Partner type</th><th>Group</th><th>Margin %</th></tr></thead><tbody>
       {slabs.map((s) => <tr key={s.type_code + s.slab}><td>{s.type_code}</td><td>{s.slab === 0 ? "Sachet type" : "Bottle type"}</td><td>{boss ? <input style={{ width: 90, margin: 0 }} defaultValue={s.margin_pct} onBlur={(e) => Number(e.target.value) !== Number(s.margin_pct) && saveSlab(s, e.target.value)} /> : `${s.margin_pct}%`}</td></tr>)}</tbody></table></div>}
+    </>}
   </>);
 }
 export default function Page() { return <Shell page="catalogue">{(p) => <Inner role={p.role} />}</Shell>; }

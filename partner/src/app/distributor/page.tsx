@@ -5,12 +5,14 @@ import { supabase } from "@/lib/supabase";
 import Link from "next/link";
 import { Kpi, Msg, when } from "@/components/ui";
 import { inr } from "@/lib/orders";
+import { IN_STATES } from "@/lib/indiaPlaces";
 import { referralLink, sourceLabel, dealerActions, pendingUnits, isLowStock, suggestReorder, parseItems } from "@/lib/hybrid";
 import { latestByProduct, soldByProduct } from "@/lib/stockReport";
 import { askForm, askConfirm, notify, dialogFiles } from "@/lib/dialog";
 
 type SRep = { dealer_id: string; week_start: string; sku: string; sold_units: number; on_hand_units: number; submitted_at: string };
 type Dash = { dealers: number; active_dealers: number; orders_total: number; orders_direct: number; orders_generated: number; pending_fulfilment: number; billed: number; collected: number; outstanding: number; overdue: number; credit_exposure: number; low_stock: number };
+type Ref = { id: number; business_name: string; contact_name: string | null; phone: string; email: string | null; state: string | null; district: string | null; status: string; token: string; created_at: string };
 type Dealer = { id: string; name: string; district: string; status: string; orders_90d: number; billed_90d: number };
 type Ord = { id: string; dealer_id: string; status: string; total: number; order_source: string; created_at: string };
 type OL = { order_id: string; sku: string; units: number; unit_price: number; dispatched_units: number };
@@ -21,7 +23,7 @@ type Inv = { doc_no: string | null; file_name: string | null; file_path: string 
 
 function Inner({ me }: { me: string }) {
   const [d, setD] = useState<Dash | null>(null); const [dealers, setDealers] = useState<Dealer[]>([]);
-  const [ords, setOrds] = useState<Ord[]>([]); const [ols, setOls] = useState<OL[]>([]); const [stock, setStock] = useState<St[]>([]); const [lv, setLv] = useState<Lv[]>([]); const [invs, setInvs] = useState<Inv[]>([]); const [dsps, setDsps] = useState<Dsp[]>([]); const [srep, setSrep] = useState<SRep[]>([]); const [mine, setMine] = useState<SRep[]>([]); const [names, setNames] = useState<Record<string, string>>({}); const [recv, setRecv] = useState<{ sku: string; batch_ref: string; delta: number; note: string | null; order_id: string | null; at: string }[]>([]); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [ords, setOrds] = useState<Ord[]>([]); const [ols, setOls] = useState<OL[]>([]); const [stock, setStock] = useState<St[]>([]); const [lv, setLv] = useState<Lv[]>([]); const [invs, setInvs] = useState<Inv[]>([]); const [dsps, setDsps] = useState<Dsp[]>([]); const [srep, setSrep] = useState<SRep[]>([]); const [mine, setMine] = useState<SRep[]>([]); const [contacts, setContacts] = useState<Record<string, { name: string; contact_name: string | null; email: string | null; phone: string | null }>>({}); const [refs, setRefs] = useState<Ref[]>([]); const [names, setNames] = useState<Record<string, string>>({}); const [recv, setRecv] = useState<{ sku: string; batch_ref: string; delta: number; note: string | null; order_id: string | null; at: string }[]>([]); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const load = useCallback(async () => {
     setD(((await supabase.rpc("distributor_dashboard")).data as Dash) ?? null);
     const ds = ((await supabase.rpc("my_network")).data as Dealer[]) ?? []; setDealers(ds);
@@ -34,23 +36,40 @@ function Inner({ me }: { me: string }) {
     setSrep(((await supabase.from("dealer_stock_reports").select("dealer_id,week_start,sku,sold_units,on_hand_units,submitted_at").order("week_start", { ascending: false }).limit(500)).data as SRep[]) ?? []);
     setMine(((await supabase.from("distributor_stock_reports").select("distributor_id,week_start,sku,sold_units,on_hand_units,submitted_at").eq("distributor_id", me).order("week_start", { ascending: false }).limit(200)).data as unknown as SRep[]) ?? []);
     setRecv(((await supabase.from("distributor_stock_moves").select("sku,batch_ref,delta,note,order_id,at").eq("distributor_id", me).eq("reason", "receipt").order("at", { ascending: false }).limit(50)).data as typeof recv) ?? []);
+    setContacts(Object.fromEntries((((await supabase.rpc("my_dealer_contacts")).data as { id: string; name: string; contact_name: string | null; email: string | null; phone: string | null }[]) ?? []).map((c) => [c.id, c])));
+    setRefs(((await supabase.from("dealer_referrals").select("id,business_name,contact_name,phone,email,state,district,status,token,created_at").eq("distributor_id", me).order("created_at", { ascending: false }).limit(100)).data as Ref[]) ?? []);
     setNames(Object.fromEntries((((await supabase.from("skus").select("sku,name").limit(500)).data as { sku: string; name: string }[]) ?? []).map((k) => [k.sku, k.name])));
   }, [me]);
   useEffect(() => { load(); }, [load]);
   const done = (error: { message: string } | null, ok = "Saved") => { setMsg({ ok: !error, t: error ? error.message : ok }); load(); };
 
+  const linkOf = (r: Ref) => referralLink(me, r.token);
+  async function shareLink(r: Ref) {
+    const link = linkOf(r); navigator.clipboard?.writeText(link).catch(() => {});
+    await notify("Registration link", `Send this link to ${r.business_name}${r.contact_name ? ` (${r.contact_name})` : ""}. It opens the registration form with their name, mobile and e-mail already filled in.\n\n${link}\n\nThe link is copied. It stays in the Dealer referrals list below.`);
+  }
   async function addDealer() {
     const f = await askForm("Add new dealer", [
-      { name: "biz", label: "Business name", required: true }, { name: "contact", label: "Contact person" },
-      { name: "ph", label: "Mobile number", required: true }, { name: "mail", label: "E-mail" },
-      { name: "dist", label: "District" }, { name: "gst", label: "GSTIN (if any)" },
-    ], { ok: "Generate referral link", intro: "The dealer completes registration through your link. EarthLabs verifies the documents and approves the dealer before the account is activated and linked to you." });
+      { name: "biz", label: "Business name", required: true }, { name: "contact", label: "Contact person", required: true },
+      { name: "ph", label: "Mobile number", required: true }, { name: "mail", label: "E-mail ID", required: true },
+      { name: "state", label: "State", type: "select", options: IN_STATES, value: "Gujarat" }, { name: "dist", label: "District (the dealer can change it)" }, { name: "gst", label: "GSTIN (if any)" },
+    ], { ok: "Generate registration link", intro: "We make a private registration link for this dealer. When they open it, their name, mobile and e-mail are already filled in. EarthLabs verifies the documents and approves the dealer before the account is activated and linked to you." });
     if (!f) return;
-    const { data, error } = await supabase.rpc("refer_dealer", { biz: f.biz, contact: f.contact, ph: f.ph, mail: f.mail, st: "Gujarat", dist: f.dist, gst: f.gst });
+    const { data, error } = await supabase.rpc("refer_dealer", { biz: f.biz, contact: f.contact, ph: f.ph, mail: f.mail, st: f.state, dist: f.dist, gst: f.gst });
     if (error) { setMsg({ ok: false, t: error.message }); return; }
-    const link = referralLink((data as { referral_code: string }).referral_code);
+    const link = referralLink(me, (data as { token: string }).token);
     navigator.clipboard?.writeText(link).catch(() => {});
-    await notify("Referral link ready", `Share this link with ${f.biz}: ${link} (copied). Your Partner ID ${me} is the referral code.`); load();
+    await notify("Registration link ready", `Send this link to ${f.biz}.\n\n${link}\n\nThe link is copied and is also saved in the Dealer referrals list below, so you can open it again any time.`); load();
+  }
+  async function newLink(r: Ref) {
+    if (!(await askConfirm("Make a new link", `Make a new link for ${r.business_name}? The old link will stop working.`, "Make new link"))) return;
+    const { data, error } = await supabase.rpc("reissue_referral", { rid: r.id, withdraw: false }); if (error) { setMsg({ ok: false, t: error.message }); return; }
+    const link = referralLink(me, (data as { token: string }).token); navigator.clipboard?.writeText(link).catch(() => {});
+    await notify("New registration link", `${link}\n\nThe link is copied.`); load();
+  }
+  async function withdraw(r: Ref) {
+    if (!(await askConfirm("Withdraw invitation", `Withdraw the invitation for ${r.business_name}? The link will stop working. You can make a new one later.`, "Withdraw"))) return;
+    const { error } = await supabase.rpc("reissue_referral", { rid: r.id, withdraw: true }); done(error, "Invitation withdrawn");
   }
   async function ask(x: Dealer) {
     const f = await askForm(`Request to EarthLabs: ${x.name}`, [{ name: "k", label: "Request", type: "select", options: ["Dealer reassignment", "Territory change", "Special commercial approval"] }, { name: "note", label: "Reason", required: true }], { ok: "Send request", intro: "Only EarthLabs can reassign a dealer or change territories. Your request goes to Super Admin." });
@@ -82,9 +101,18 @@ function Inner({ me }: { me: string }) {
     const f = await askForm(`Payment received on ${i.id}`, [{ name: "amt", label: "Amount received (Rs)", required: true, value: String(Math.max(i.total - i.paid, 0)) }, { name: "mode", label: "Payment mode", type: "select", options: ["Bank transfer", "UPI", "Cheque", "Cash"] }, { name: "utr", label: "Reference / UTR (optional)" }], { ok: "Record payment", intro: "This stays between you and your dealer. The dealer is notified." });
     if (!f) return; const { error } = await supabase.rpc("record_dealer_payment", { dealer: i.dealer_id, amt: Number(f.amt), mode_: f.mode || "Bank transfer", utr_: f.utr || null, inv_id: i.id, note: null }); done(error, "Payment recorded and the dealer notified");
   }
+  /** Opens the distributor's own mail app with a ready message. EarthLabs never e-mails a distributor's dealers on his behalf. */
+  function mailDealer(dealerId: string, subject: string, body: string) {
+    const c = contacts[dealerId]; if (!c?.email) { setMsg({ ok: false, t: "This dealer has no e-mail on file. Ask EarthLabs to add it, or call the dealer." }); return false; }
+    window.location.href = `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; return true;
+  }
   async function remind(i: Inv) {
-    const f = await askForm(`Payment reminder for ${i.id}`, [{ name: "note", label: "Message to the dealer (optional)" }], { ok: "Send reminder" });
-    if (!f) return; const { error } = await supabase.rpc("remind_dealer_payment", { dealer: i.dealer_id, inv_id: i.id, note: f.note || null }); done(error, "Reminder sent to the dealer");
+    const f = await askForm(`Payment reminder for ${i.id}`, [{ name: "note", label: "Message to the dealer (optional)" }], { ok: "Send reminder", intro: "The dealer sees this in the portal notifications (the bell). To e-mail the dealer too, your own mail app opens with the message ready, so it goes from your own e-mail ID, not from EarthLabs." });
+    if (!f) return; const { error } = await supabase.rpc("remind_dealer_payment", { dealer: i.dealer_id, inv_id: i.id, note: f.note || null });
+    if (error) { done(error); return; }
+    done(null, "Reminder sent in the dealer's notifications");
+    const due = Math.max(i.total - i.paid, 0); const c = contacts[i.dealer_id];
+    mailDealer(i.dealer_id, `Payment reminder: invoice ${i.doc_no || i.id}`, `Dear ${c?.contact_name || c?.name || "Sir/Madam"},\n\nThis is a reminder that Rs ${due.toLocaleString("en-IN")} is pending on invoice ${i.doc_no || i.id} (order ${i.order_id}).${f.note ? "\n\n" + f.note : ""}\n\nPlease arrange the payment at the earliest.\n\nRegards`);
   }
   async function act(o: Ord, a: string) {
     let why: string | undefined;
@@ -131,12 +159,18 @@ function Inner({ me }: { me: string }) {
   const invoiced = new Set(invs.map((i) => i.order_id));
 
   if (!d) return <p>Loading…</p>;
-  return (<><h1>Distributor business</h1><p className="sub">Run your dealer network inside EarthLabs policy. Dealer prices, credit, invoices and payments stay between you and your dealers. EarthLabs only needs to know which material went to which dealer.</p>{msg && <Msg kind={msg.ok ? "ok" : "bad"}>{msg.t}</Msg>}
+  return (<><h1>Distributor business</h1><p className="sub">Run your dealer network inside EarthLabs policy. Dealer prices, credit, invoices and payments stay between you and your dealers. EarthLabs only needs to know which material went to which dealer. Your dealers see your messages in their portal notifications; any e-mail to a dealer goes from your own e-mail account, never from EarthLabs.</p>{msg && <Msg kind={msg.ok ? "ok" : "bad"}>{msg.t}</Msg>}
     <div className="kpis"><Kpi label="Dealers" value={d.dealers} note={`${d.active_dealers} active`} /><Kpi label="Orders" value={d.orders_total} note="from your dealers" /><Kpi label="Pending fulfilment" value={d.pending_fulfilment} /><Kpi label="Low stock items" value={d.low_stock} /><Kpi label="Invoiced to dealers" value={inr(d.billed)} /></div>
     <h2>Dealers <button className="btn sm" onClick={addDealer}>Add new dealer</button></h2>
     <div className="card"><table><thead><tr><th>Dealer</th><th>Status</th><th>Orders (90 d)</th><th></th></tr></thead><tbody>
-      {dealers.map((x) => <tr key={x.id}><td><b>{x.name}</b><div className="mini">{x.id} · {x.district}</div></td><td>{x.status}</td><td>{x.orders_90d}</td><td style={{ whiteSpace: "nowrap" }}><button className="btn sm" onClick={() => ask(x)}>Ask EarthLabs</button></td></tr>)}
+      {dealers.map((x) => <tr key={x.id}><td><b>{x.name}</b><div className="mini">{x.id} · {x.district}</div></td><td>{x.status}</td><td>{x.orders_90d}</td><td style={{ whiteSpace: "nowrap" }}><button className="btn sm" onClick={() => mailDealer(x.id, "", "")}>E-mail dealer</button> <button className="btn sm" onClick={() => ask(x)}>Ask EarthLabs</button></td></tr>)}
       {dealers.length === 0 && <tr><td colSpan={4}>No dealers are linked to you yet. Refer a dealer; EarthLabs verifies, approves and links them.</td></tr>}</tbody></table></div>
+    <h2>Dealer referrals <button className="btn sm" onClick={addDealer}>New referral link</button></h2>
+    <p className="sub">Every registration link you make stays here. Open it again, copy it, send it on WhatsApp, or make a fresh one.</p>
+    <div className="card"><table><thead><tr><th>Dealer</th><th>Mobile / e-mail</th><th>Status</th><th>Made on</th><th>Registration link</th></tr></thead><tbody>
+      {refs.map((r) => <tr key={r.id}><td><b>{r.business_name}</b><div className="mini">{[r.contact_name, r.district, r.state].filter(Boolean).join(" · ")}</div></td><td>{r.phone}<div className="mini">{r.email ?? "—"}</div></td><td>{r.status === "Invited" ? "Link sent, waiting" : r.status === "Registered" ? "Applied" : r.status}</td><td>{when(r.created_at)}</td>
+        <td style={{ whiteSpace: "nowrap" }}>{r.status === "Invited" ? <><button className="btn sm" onClick={() => shareLink(r)}>Show / copy link</button> <a className="btn sm" target="_blank" rel="noopener noreferrer" href={`https://wa.me/91${r.phone.replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(`Hello ${r.contact_name ?? ""}, please register as an EarthLabs dealer here: ${linkOf(r)}`)}`}>WhatsApp</a> <button className="btn sm" onClick={() => newLink(r)}>New link</button> <button className="btn sm" onClick={() => withdraw(r)}>Withdraw</button></> : r.status === "Expired" ? <button className="btn sm" onClick={() => newLink(r)}>Re-open with new link</button> : "—"}</td></tr>)}
+      {refs.length === 0 && <tr><td colSpan={5}>No referral links yet. Use New referral link to invite a dealer.</td></tr>}</tbody></table></div>
     <h2>Dealer orders</h2><p className="sub">Your linked dealers order from you; you never order on their behalf. These orders are visible only to you and the dealer. You accept, dispatch from your own stock (full or partial challans) and invoice the dealer. EarthLabs only sees which material went to which dealer.</p><div className="card"><table><thead><tr><th>Order</th><th>Dealer</th><th>Origin</th><th>Status</th><th>Value</th><th>Pending units</th><th></th></tr></thead><tbody>
       {ords.map((o) => { const pu = ols.filter((l) => l.order_id === o.id).reduce((n, l) => n + pendingUnits(l.units, l.dispatched_units), 0); return <tr key={o.id}><td>{o.id}<div className="mini">{when(o.created_at)} · <Link href={`/doc/?k=dpo&id=${encodeURIComponent(o.id)}`} target="_blank" rel="noopener">Purchase order</Link></div></td><td>{o.dealer_id}</td><td>{sourceLabel(o.order_source)}</td><td>{o.status}</td><td>{inr(o.total)}</td><td>{["Cancelled", "Rejected"].includes(o.status) ? "—" : pu}</td>
         <td style={{ whiteSpace: "nowrap" }}>{dealerActions(o.status).map((a) => <button key={a} className="btn sm" onClick={() => (a === "dispatch" ? dispatch(o) : act(o, a))}>{a[0].toUpperCase() + a.slice(1)}</button>)}{!invoiced.has(o.id) && !["Submitted", "Rejected", "Cancelled"].includes(o.status) && <button className="btn sm" onClick={() => invoice(o)}>Invoice dealer</button>}{invoiced.has(o.id) && <span className="mini"> Invoiced</span>}</td></tr>; })}

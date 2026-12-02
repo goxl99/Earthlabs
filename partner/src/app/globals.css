@@ -510,3 +510,7 @@ aside.pot .kpi{min-width:0}
 .hc-circle{margin:8px 0 0 10px;padding-left:10px;border-left:3px solid #cfe8ea}
 @media(max-width:900px){.hc-grid{grid-template-columns:1fr}.hc-map{position:static}.hc-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.modal.hc{height:100vh;max-height:100vh;width:100vw}}
 td .lk{text-align:left}
+
+.bell{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:999px;border:1.5px solid var(--line,#d5dfdc);background:rgba(255,255,255,.8);color:var(--teal,#0f5a56);text-decoration:none}
+.bell:hover{background:#fff}
+.bell-ct{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:#c0392b;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-sizing:border-box}

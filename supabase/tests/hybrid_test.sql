@@ -30,7 +30,17 @@ do $$ declare r jsonb; begin
   r := refer_dealer('New Referral Traders', 'Ramesh', '9811111111', 'r@r.com', 'Gujarat', 'Rajkot', null);
   assert r ->> 'referral_code' = 'ELP-DST-0090', 'referral carries the distributor''s permanent partner id';
 end $$;
-select pg_temp.fails($q$select refer_dealer('Again', 'Ramesh', '9811111111', null, 'Gujarat', 'Rajkot', null)$q$, 'already been referred|already exists');
+do $$ declare a jsonb; b jsonb; begin
+  a := refer_dealer('New Referral Traders', 'Ramesh', '9811111111', 'r@r.com', 'Gujarat', 'Rajkot', null);
+  b := refer_dealer('New Referral Traders', 'Ramesh', '98111 11111', null, 'Gujarat', 'Rajkot', null);
+  assert a ->> 'link' = b ->> 'link' and a ->> 'link' like '%&inv=%', 'asking again returns the same link, which carries the invitation token';
+  assert (select count(*) from dealer_referrals where right(regexp_replace(phone, '\D', '', 'g'), 10) = '9811111111') = 1, 'no duplicate referral row';
+  b := reissue_referral((a ->> 'referral_id')::bigint);
+  assert b ->> 'token' <> a ->> 'token', 'a re-issued link has a new token';
+  assert (select count(*) from referral_invite(a ->> 'token')) = 0, 'the old link stops working';
+  assert (select business_name from referral_invite(b ->> 'token')) = 'New Referral Traders', 'the new link opens the dealer''s basic details';
+  assert (select email from referral_invite(b ->> 'token')) = 'r@r.com', 'e-mail comes through';
+end $$;
 select pg_temp.fails($q$select refer_dealer('Existing', 'X', '9800000092', null, 'Gujarat', 'Morbi', null)$q$, 'already a registered');
 reset role;
 

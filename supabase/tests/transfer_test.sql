@@ -12,6 +12,7 @@ reset role;
 insert into auth.users(id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000c5', 'dlr93@x', '{}');
 insert into partners(id, type_code, name, state, district, status, phone) values ('ELP-DLR-0093', 'DLR', 'Direct Dealer Created By Company', 'Gujarat', 'Rajkot', 'Active', '9800000093');
 update profiles set role = 'dealer', active = true, partner_id = 'ELP-DLR-0093' where id = '00000000-0000-0000-0000-0000000000c5';
+update partners set email = 'dlr93@example.test' where id = 'ELP-DLR-0093';
 insert into agreements(partner_id, status, signed_path, signed_at) values ('ELP-DLR-0093', 'Signed', 'ELP-DLR-0093/mou.pdf', now());
 
 -- A distributor cannot order on behalf of a dealer (the function is gone), only for himself.
@@ -57,6 +58,7 @@ do $$ begin
 end $$;
 reset role;
 
+select set_config('t.mail0', count(*)::text, false) from email_outbox where to_email = 'dlr93@example.test';
 -- Collections between distributor and dealer: dealer is told of the invoice, a reminder and a payment; a stranger cannot remind.
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c1'); set role authenticated;
 select dealer_order_action(:'dd', 'accept');
@@ -69,7 +71,11 @@ do $$ begin
   assert (select count(*) from notifications where user_id = '00000000-0000-0000-0000-0000000000c5' and title like 'Invoice DI/%issued') = 1, 'dealer told of the invoice';
   assert (select count(*) from notifications where user_id = '00000000-0000-0000-0000-0000000000c5' and title like 'Payment reminder%') = 1, 'dealer gets the reminder';
   assert (select count(*) from notifications where user_id = '00000000-0000-0000-0000-0000000000c5' and title = 'Payment recorded') = 1, 'dealer told of the payment';
+  assert (select count(*) from email_outbox where to_email = 'dlr93@example.test') = current_setting('t.mail0')::int, 'nothing a distributor does is e-mailed to his dealer from EarthLabs';
 end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000002');
+select notify_partner('ELP-DLR-0093', 'EarthLabs notice', 'From EarthLabs itself', '/notifications/');
+do $$ begin assert (select count(*) from email_outbox where to_email = 'dlr93@example.test') = current_setting('t.mail0')::int + 1, 'EarthLabs''s own notices are still e-mailed'; end $$;
 select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
 select pg_temp.fails($q$select remind_dealer_payment('ELP-DLR-0093')$q$, 'not assigned');
 reset role;

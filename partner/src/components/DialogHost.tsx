@@ -27,7 +27,7 @@ export default function DialogHost() {
       <div className="modal" style={{ maxWidth: cur.kind === "form" && cur.cols === 2 ? 700 : 520 }}>
         <header><h3 style={{ margin: 0, flex: 1 }}>{cur.title}</h3><button className="btn sm" aria-label="Close" onClick={cancel}>×</button></header>
         <div className="body">
-          {cur.kind === "notice" ? <p>{cur.text}</p> : <>
+          {cur.kind === "notice" ? <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" }}>{cur.text}</p> : <>
             {cur.intro && <p>{cur.intro}</p>}
             <div className={cur.cols === 2 ? "frm2" : undefined}>{cur.fields.map((f, i) => (
               <div className="field" key={f.name}><label htmlFor={`dlg-${f.name}`}>{f.label}{f.required ? " *" : ""}</label>

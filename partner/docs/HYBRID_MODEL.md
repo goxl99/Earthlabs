@@ -16,3 +16,10 @@ Partial-dispatch challan table for distributor-to-dealer, batch traceability sea
 
 ## Apply
 Run `supabase/migrations/20261201000035_hybrid_distribution_model.sql` once (additive; back-fills existing partners and orders). Then deploy the static build.
+
+## Distributor-managed stock fulfilment (added)
+- A dealer who has a distributor orders from that distributor (`place_dealer_order`); the distributor can also order for the dealer (`place_dealer_order_for`). These are `dealer_orders`, kept apart from EarthLabs `orders`, so they never enter EarthLabs approval, payment or stock reservation.
+- The distributor accepts, dispatches from its own batch-wise stock (`dispatch_dealer_order`, full or partial challans, pending units tracked), then invoices the dealer and collects payment.
+- Distributor stock rises automatically when EarthLabs delivers the distributor's own purchase order, and falls on dispatch. Reorder levels raise an alert; "Order from EarthLabs" places a normal EarthLabs order.
+- EarthLabs staff see only `material_trace()` (product, batch, units, distributor, dealer, challan) plus distributor stock levels, on the "Material to dealers" screen. Dealer prices, invoices, credit and payments are visible only to the distributor and the dealer (RLS).
+- Dealer-order tables have no staff read policy. If EarthLabs later wants financial visibility, add a staff select policy to `dealer_invoices` and `dealer_ledger`.

@@ -36,3 +36,28 @@ export function parentOn(rels: Rel[], pid: string, day: string): string | null {
 export function runningBalance<T extends { debit: number | string; credit: number | string }>(rows: T[]) {
   let b = 0; return rows.map((r) => { b += Number(r.debit) - Number(r.credit); return { ...r, bal: b }; });
 }
+
+// ---- Dealer orders fulfilled from the distributor's own stock ----
+export type DealerOrderStatus = "Submitted" | "Accepted" | "Processing" | "Packed" | "Partly Delivered" | "Dispatched" | "Delivered" | "Completed" | "Rejected" | "Cancelled" | "On Hold";
+export type DealerOrderAction = "accept" | "reject" | "process" | "pack" | "dispatch" | "hold" | "resume" | "cancel" | "complete";
+/** Buttons the distributor sees for a dealer order; mirrors dealer_order_action() and dispatch_dealer_order(). */
+export function dealerActions(status: string): DealerOrderAction[] {
+  switch (status) {
+    case "Submitted": return ["accept", "reject"];
+    case "Accepted": return ["process", "pack", "dispatch", "hold", "cancel"];
+    case "Processing": return ["pack", "dispatch", "hold", "cancel"];
+    case "Packed": return ["dispatch", "hold", "cancel"];
+    case "Partly Delivered": return ["dispatch"];
+    case "Delivered": return ["complete"];
+    case "On Hold": return ["resume", "cancel"];
+    default: return [];
+  }
+}
+export const pendingUnits = (ordered: number, dispatched: number) => Math.max(ordered - dispatched, 0);
+export const isLowStock = (onHand: number, reorderLevel: number) => reorderLevel > 0 && onHand <= reorderLevel;
+/** "SKU1=2, SKU2=5" -> [{sku, cartons}] for a distributor ordering on behalf of a dealer. */
+export function parseItems(text: string): { sku: string; cartons: number }[] {
+  return text.split(/[,\n]/).map((x) => x.trim()).filter(Boolean).map((x) => { const [sku, n] = x.split("="); return { sku: (sku ?? "").trim(), cartons: Math.floor(Number(n)) }; }).filter((x) => x.sku && x.cartons > 0);
+}
+/** Suggested purchase quantity to bring stock back to twice the reorder level. */
+export const suggestReorder = (onHand: number, reorderLevel: number) => Math.max(reorderLevel * 2 - onHand, 0);

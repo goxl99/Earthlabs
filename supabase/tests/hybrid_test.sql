@@ -139,7 +139,7 @@ do $$ begin
   assert (select debit from dealer_ledger where invoice_id = current_setting('t.dord') or ref = (select id from dealer_invoices where order_id = current_setting('t.dord'))) > 0, 'the invoice debits the dealer ledger';
 end $$;
 select pg_temp.fails(format($q$select issue_dealer_invoice(%L)$q$, :'dord'), 'already has a dealer invoice');
-select pg_temp.fails(format($q$select issue_dealer_invoice(%L)$q$, :'big'), 'exceeds the dealer|available credit');
+-- (credit limits are no longer enforced on dealer invoices: migration 040)
 select record_dealer_payment('ELP-DLR-0091', 100, 'UPI', 'UTR-H1');
 do $$ begin
   assert (select paid from dealer_invoices where order_id = current_setting('t.dord')) = 100, 'a payment is applied to the invoice';

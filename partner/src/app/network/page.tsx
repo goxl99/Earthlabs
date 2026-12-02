@@ -34,13 +34,13 @@ function Staff({ isSuper }: { isSuper: boolean }) {
   }
   const name = (id: string | null) => (id ? ps.find((p) => p.id === id)?.name ?? id : "—");
   const shown = ps.filter((p) => !q || (p.name + p.id + p.district).toLowerCase().includes(q.toLowerCase()));
-  return (<><h1>Partner network links</h1>{msg && <Msg kind={msg.ok ? "ok" : "bad"}>{msg.t}</Msg>}
+  return (<><h1>Partner network and transfer</h1>{msg && <Msg kind={msg.ok ? "ok" : "bad"}>{msg.t}</Msg>}
     {isSuper && <p><button className="btn out" onClick={replaceDistributor}>Replace a distributor (move whole network)</button></p>}
-    <p>Link each dealer to the distributor that serves it. A distributor then sees its own dealers under “My network”. The parent must be a higher level than the partner.</p>
+    <p>A dealer you create orders directly from EarthLabs. To transfer a dealer to a distributor, use Transfer / change link: from then on the dealer orders from that distributor, and those orders are seen only by the dealer and the distributor, not by EarthLabs. The distributor serves them from his stock or buys from EarthLabs for himself. Link each dealer to the distributor that serves it. A distributor then sees its own dealers under “My network”. The parent must be a higher level than the partner.</p>
     <div className="card"><label>Search<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="name, ID or district" /></label>
       <table><thead><tr><th>Partner</th><th>Type</th><th>District</th><th>Linked to</th><th></th></tr></thead><tbody>
         {shown.map((p) => <tr key={p.id}><td><b>{p.name}</b><div className="mini">{p.id}</div></td><td>{p.type_code}</td><td>{p.district}</td><td>{name(p.parent_id)}</td>
-          <td><button className="btn" onClick={async () => { const f = await askForm("Change link", [{ name: "pid", label: "Partner ID of the distributor / stockist to link to", value: p.parent_id ?? "", hint: "Leave blank to remove the link" }, { name: "why", label: "Reason (kept in the history)", required: true }], { ok: "Save link" }); if (f) link(p.id, f.pid.trim() || null, f.why.trim()); }}>Change link</button></td></tr>)}
+          <td><button className="btn" onClick={async () => { const f = await askForm("Transfer / change link", [{ name: "pid", label: "Partner ID of the distributor / stockist to link to", value: p.parent_id ?? "", hint: "Leave blank to remove the link" }, { name: "why", label: "Reason (kept in the history)", required: true }], { ok: "Save link" }); if (f) link(p.id, f.pid.trim() || null, f.why.trim()); }}>Transfer / change link</button></td></tr>)}
         {shown.length === 0 && <tr><td colSpan={5}>No active partners.</td></tr>}</tbody></table></div></>);
 }
 export default function Page() { return <Shell page="network">{(p) => ((["super_admin", "sales"] as Role[]).includes(p.role) ? <Staff isSuper={p.role === "super_admin"} /> : <Own />)}</Shell>; }

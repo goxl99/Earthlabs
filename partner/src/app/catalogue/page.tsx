@@ -73,7 +73,7 @@ function Inner({ role }: { role: Role }) {
     {tab === "prices" && <><div className="card"><p>Partner price per unit, excluding GST = MRP ÷ 1.18 × (1 − margin). Only margins set for a partner type are shown.</p><table><thead><tr><th>SKU</th><th>Product</th><th>MRP</th><th>Partner type</th><th>Margin</th><th>Unit price</th></tr></thead><tbody>
       {pl.map((r) => <tr key={r.sku + r.type_code}><td>{r.sku}</td><td>{r.name} {r.status !== "active" && <i>({r.status})</i>}</td><td>{inr(r.mrp)}</td><td>{r.type_code}</td><td>{r.margin_pct}%</td><td>{inr(r.price)}</td></tr>)}</tbody></table></div>
       </>}
-    {tab === "margins" && <div className="card"><p>Default margin by partner type and margin group. A SKU-wise override beats this.</p><table><thead><tr><th>Partner type</th><th>Group</th><th>Margin %</th></tr></thead><tbody>
+    {tab === "margins" && <div className="card"><p>Default margin by partner type and margin group. A SKU-wise override beats this. Dealer (DLR) margin is taken off MRP ÷ 1.18, and the same price applies to a dealer whether he buys from EarthLabs or through a distributor. The Distributor (DST) figure is the service commission off that dealer price, normally 8 to 10 percent. A SKU-wise override beats the default.</p><table><thead><tr><th>Partner type</th><th>Group</th><th>Margin %</th></tr></thead><tbody>
       {slabs.map((s) => <tr key={s.type_code + s.slab}><td>{s.type_code}</td><td>{s.slab === 0 ? "Sachet type" : "Bottle type"}</td><td>{boss ? <input style={{ width: 90, margin: 0 }} defaultValue={s.margin_pct} onBlur={(e) => Number(e.target.value) !== Number(s.margin_pct) && saveSlab(s, e.target.value)} /> : `${s.margin_pct}%`}</td></tr>)}</tbody></table></div>}
   </>);
 }

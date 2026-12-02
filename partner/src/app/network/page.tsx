@@ -32,6 +32,12 @@ function Staff({ isSuper }: { isSuper: boolean }) {
     const { data, error } = await supabase.rpc("reassign_all_partners", { from_parent: f.from.trim(), to_parent: f.to.trim(), why: f.why.trim() });
     setMsg({ ok: !error, t: error ? error.message : `${data} partners reassigned` }); load();
   }
+  async function changeType(p: P) {
+    const to = p.type_code === "DST" ? "DLR" : "DST"; const nm = to === "DST" ? "Distributor" : "Dealer";
+    const f = await askForm(`Change ${p.name} to ${nm}`, [{ name: "why", label: "Reason (kept in the history)", required: true }], { ok: `Change to ${nm}`, intro: `The Partner ID ${p.id} never changes. The agreement and certificate follow the new type: a new ${nm} Agreement is prepared for signing, and the earlier signed one stays on file.` });
+    if (!f) return; if (!(await askConfirm(`Change to ${nm}?`, `${p.name} (${p.id}) becomes a ${nm}.`, "Change type"))) return;
+    const { error } = await supabase.rpc("change_partner_type", { pid: p.id, new_type: to, why: f.why.trim() }); setMsg({ ok: !error, t: error ? error.message : `${p.name} is now a ${nm}` }); load();
+  }
   const name = (id: string | null) => (id ? ps.find((p) => p.id === id)?.name ?? id : "—");
   const shown = ps.filter((p) => !q || (p.name + p.id + p.district).toLowerCase().includes(q.toLowerCase()));
   return (<><h1>Partner network and transfer</h1>{msg && <Msg kind={msg.ok ? "ok" : "bad"}>{msg.t}</Msg>}
@@ -40,7 +46,7 @@ function Staff({ isSuper }: { isSuper: boolean }) {
     <div className="card"><label>Search<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="name, ID or district" /></label>
       <table><thead><tr><th>Partner</th><th>Type</th><th>District</th><th>Linked to</th><th></th></tr></thead><tbody>
         {shown.map((p) => <tr key={p.id}><td><b>{p.name}</b><div className="mini">{p.id}</div></td><td>{p.type_code}</td><td>{p.district}</td><td>{name(p.parent_id)}</td>
-          <td><button className="btn" onClick={async () => { const f = await askForm("Transfer / change link", [{ name: "pid", label: "Partner ID of the distributor / stockist to link to", value: p.parent_id ?? "", hint: "Leave blank to remove the link" }, { name: "why", label: "Reason (kept in the history)", required: true }], { ok: "Save link" }); if (f) link(p.id, f.pid.trim() || null, f.why.trim()); }}>Transfer / change link</button></td></tr>)}
+          <td><button className="btn" onClick={async () => { const f = await askForm("Transfer / change link", [{ name: "pid", label: "Partner ID of the distributor / stockist to link to", value: p.parent_id ?? "", hint: "Leave blank to remove the link" }, { name: "why", label: "Reason (kept in the history)", required: true }], { ok: "Save link" }); if (f) link(p.id, f.pid.trim() || null, f.why.trim()); }}>Transfer / change link</button>{isSuper && (p.type_code === "DLR" || p.type_code === "DST") && <> <button className="btn out" onClick={() => changeType(p)}>{p.type_code === "DST" ? "Make dealer" : "Make distributor"}</button></>}</td></tr>)}
         {shown.length === 0 && <tr><td colSpan={5}>No active partners.</td></tr>}</tbody></table></div></>);
 }
 export default function Page() { return <Shell page="network">{(p) => ((["super_admin", "sales"] as Role[]).includes(p.role) ? <Staff isSuper={p.role === "super_admin"} /> : <Own />)}</Shell>; }

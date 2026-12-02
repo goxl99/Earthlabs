@@ -4,14 +4,14 @@ import { supabase } from "@/lib/supabase";
 import { Msg, when } from "@/components/ui";
 import { inr, type Quote } from "@/lib/orders";
 import { sourceLabel, pendingUnits } from "@/lib/hybrid";
-import { notify } from "@/lib/dialog";
+import { notify, askForm } from "@/lib/dialog";
 
 type Item = { sku: string; name: string; pack_size: number; moq: number; mrp: number; price: number };
 type DO = { id: string; status: string; total: number; order_source: string; created_at: string; note: string | null };
 type L = { order_id: string; sku: string; units: number; unit_price: number; amount: number; dispatched_units: number };
 type D = { file_path: string | null; doc_no: string | null; id: string; order_id: string; vehicle: string | null; lr_no: string | null; dispatched_at: string; delivered_at: string | null };
 type Ev = { at: string; status: string; note: string | null };
-type Inv = { file_path: string | null; doc_no: string | null; id: string; order_id: string; due_on: string; total: number; paid: number; status: string };
+type Inv = { file_path: string | null; doc_no: string | null; id: string; order_id: string; due_on: string; total: number; paid: number; status: string; dealer_marked_on: string | null };
 
 /** A dealer who has a distributor orders from that distributor; the distributor fulfils from its own stock. */
 export default function DealerOrders() {
@@ -22,7 +22,7 @@ export default function DealerOrders() {
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const load = useCallback(async () => {
     setOrders(((await supabase.from("dealer_orders").select("id,status,total,order_source,created_at,note").order("created_at", { ascending: false }).limit(50)).data as DO[]) ?? []);
-    setInvs(((await supabase.from("dealer_invoices").select("id,order_id,due_on,total,paid,status,doc_no,file_path").order("issued_on", { ascending: false }).limit(50)).data as Inv[]) ?? []);
+    setInvs(((await supabase.from("dealer_invoices").select("id,order_id,due_on,total,paid,status,doc_no,file_path,dealer_marked_on").order("issued_on", { ascending: false }).limit(50)).data as Inv[]) ?? []);
   }, []);
   useEffect(() => { supabase.rpc("my_price_list").then(({ data }) => setItems((data as Item[]) ?? [])); load();
     supabase.auth.getUser().then(async ({ data }) => { if (!data.user) return; const { data: p } = await supabase.from("profiles").select("partner_id").eq("id", data.user.id).single(); const pid = (p as { partner_id: string | null } | null)?.partner_id; if (pid) { const { data: r } = await supabase.rpc("relationship_at", { pid }); setDist((r as string | null) ?? null); } }); }, [load]);
@@ -40,6 +40,7 @@ export default function DealerOrders() {
     setEv(((await supabase.from("dealer_order_events").select("at,status,note").eq("order_id", id).order("at")).data as Ev[]) ?? []);
   }
   async function act(fn: string, args: Record<string, unknown>, ok: string) { const { error } = await supabase.rpc(fn, args); setMsg({ ok: !error, t: error ? error.message : ok }); load(); if (open) setOpen(null); }
+  async function paid(i: Inv) { const f = await askForm(`I have paid ${i.id}`, [{ name: "mode", label: "Payment mode", type: "select", options: ["Bank transfer", "UPI", "Cheque", "Cash"] }, { name: "utr", label: "Reference / UTR (optional)" }], { ok: "Mark as paid", intro: "Your distributor is told and confirms once the money reaches them." }); if (!f) return; act("dealer_mark_paid", { inv_id: i.id, utr_: f.utr || null, mode_: f.mode || null }, "Marked as paid. Your distributor will confirm"); }
   async function openDoc(path: string | null) { if (!path) return; const { data } = await supabase.storage.from("dealer-docs").createSignedUrl(path, 120); if (data?.signedUrl) window.open(data.signedUrl, "_blank", "noopener"); }
   return (<><h1>My orders</h1><p className="sub">{dist ? `You order from your distributor (${dist}). The distributor accepts your order, delivers from its own stock and invoices you.` : "No distributor is assigned to you yet. EarthLabs will link you to one."}</p>{msg && <Msg kind={msg.ok ? "ok" : "bad"}>{msg.t}</Msg>}
     {dist && <><h2>Order from my distributor</h2><div className="card"><table><thead><tr><th>Product</th><th>Your price / unit (ex GST)</th><th>Units / carton</th><th>Min cartons</th><th>Cartons</th></tr></thead><tbody>
@@ -48,6 +49,9 @@ export default function DealerOrders() {
       {err && <div style={{ marginTop: 10 }}><Msg kind="bad">{err}</Msg></div>}
       {q && <div style={{ marginTop: 14 }}><table><tbody><tr><td>Goods value</td><td style={{ textAlign: "right" }}>{inr(q.taxable)}</td></tr>{q.applied.map((a) => <tr key={a.id}><td>Scheme: {a.name}</td><td style={{ textAlign: "right" }}>− {inr(a.amt)}</td></tr>)}<tr><td>GST 18%</td><td style={{ textAlign: "right" }}>{inr(q.gst)}</td></tr><tr><td><b>Total</b></td><td style={{ textAlign: "right" }}><b>{inr(q.total)}</b></td></tr></tbody></table>
         <button className="btn" disabled={busy} onClick={place}>{busy ? "Placing…" : "Send order to my distributor"}</button></div>}</div></>}
+    <h2>My invoices and payments</h2><p className="sub">Invoices from your distributor. Pay as agreed with your distributor and mark it here; they confirm receipt.</p><div className="card"><table><thead><tr><th>Invoice</th><th>Order</th><th>Total</th><th>Paid</th><th>Pending</th><th>Status</th><th></th></tr></thead><tbody>
+      {invs.map((i) => <tr key={i.id}><td>{i.doc_no || i.id}{i.file_path && <div className="mini"><a href="#" onClick={(e) => { e.preventDefault(); openDoc(i.file_path); }}>Open invoice</a></div>}</td><td>{i.order_id}</td><td>{inr(i.total)}</td><td>{inr(i.paid)}</td><td><b>{inr(i.total - i.paid)}</b></td><td>{i.status}{i.dealer_marked_on && i.status !== "Paid" && <div className="mini">You marked it paid; awaiting confirmation</div>}</td><td>{i.status !== "Paid" && !i.dealer_marked_on && <button className="btn sm" onClick={() => paid(i)}>I have paid</button>}</td></tr>)}
+      {invs.length === 0 && <tr><td colSpan={7}>No invoices yet.</td></tr>}</tbody></table><p className="mini">Total pending: <b>{inr(invs.reduce((n, i) => n + (i.status === "Cancelled" ? 0 : i.total - i.paid), 0))}</b></p></div>
     <h2>Order history</h2><div className="card"><table><thead><tr><th>Order</th><th>Placed</th><th>Total incl. GST</th><th>Status</th></tr></thead><tbody>
       {orders.map((o) => { const inv = invs.find((i) => i.order_id === o.id); return (<><tr key={o.id}><td><a href="#" onClick={(e) => { e.preventDefault(); show(o.id); }}>{o.id}</a><div className="mini">{sourceLabel(o.order_source)}</div></td><td>{when(o.created_at)}</td><td>{inr(o.total)}{inv && <div className="mini">Invoice {inv.doc_no || inv.id} · {inv.status}{inv.file_path && <> · <a href="#" onClick={(e) => { e.preventDefault(); openDoc(inv.file_path); }}>Open invoice</a></>}</div>}</td><td>{o.status}{o.status === "Submitted" && <> <button className="btn sm" onClick={() => act("dealer_order_action", { oid: o.id, act: "cancel", why: "Cancelled by dealer" }, "Order cancelled")}>Cancel</button></>}</td></tr>
         {open === o.id && <tr key={o.id + "d"}><td colSpan={4}><table><tbody>{lines.map((l) => <tr key={l.sku}><td>{l.sku}</td><td>{l.units} units</td><td>{inr(l.unit_price)} / unit</td><td>{inr(l.amount)}</td><td>Dispatched {l.dispatched_units} · pending {pendingUnits(l.units, l.dispatched_units)}</td></tr>)}</tbody></table>

@@ -91,6 +91,7 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5'); set role authent
 select pg_temp.fails($q$select attach_dealer_document('invoice', (select id from dealer_invoices limit 1), 'ELP-DST-0090/ELP-DLR-0093/x.pdf', 'x.pdf')$q$, 'Only a distributor');
 do $$ begin assert (select count(*) from dealer_invoices where file_path is not null) = 1, 'the dealer sees the attached invoice document'; end $$;
 reset role;
+
 -- Transfer back: the dealer is direct again.
 select pg_temp.as_user('00000000-0000-0000-0000-000000000002'); set role authenticated;
 select set_partner_parent('ELP-DLR-0093', null, 'Back to direct');
@@ -99,4 +100,22 @@ do $$ begin assert (select count(*) from notifications where user_id = '00000000
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5'); set role authenticated;
 select place_order('[{"sku":"S1","cartons":5}]');
 reset role;
+
+-- Change partner type: Super Admin only, ID stays, new agreement of the right kind, profile role follows.
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5'); set role authenticated;
+select pg_temp.fails($q$select change_partner_type('ELP-DLR-0093', 'DST', 'x')$q$, 'Only Super Admin');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
+select pg_temp.fails($q$select change_partner_type('ELP-DLR-0093', 'DST', '')$q$, 'reason');
+select change_partner_type('ELP-DLR-0093', 'DST', 'Test: registered as distributor');
+reset role;
+do $$ begin
+  assert (select type_code from partners where id = 'ELP-DLR-0093') = 'DST', 'now a distributor';
+  assert (select role from profiles where id = '00000000-0000-0000-0000-0000000000c5') = 'distributor', 'login role follows the type';
+  assert (select count(*) from agreements where partner_id = 'ELP-DLR-0093' and status = 'Draft') = 1, 'a new agreement is prepared';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
+select change_partner_type('ELP-DLR-0093', 'DLR', 'Test: back to dealer');
+reset role;
+do $$ begin assert (select role from profiles where id = '00000000-0000-0000-0000-0000000000c5') = 'dealer', 'role back to dealer'; end $$;
 \echo TRANSFER AND ORDERING RULE TESTS PASSED

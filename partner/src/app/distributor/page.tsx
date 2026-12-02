@@ -10,11 +10,11 @@ import { askForm, askConfirm, notify, dialogFiles } from "@/lib/dialog";
 type Dash = { dealers: number; active_dealers: number; orders_total: number; orders_direct: number; orders_generated: number; pending_fulfilment: number; billed: number; collected: number; outstanding: number; overdue: number; credit_exposure: number; low_stock: number };
 type Dealer = { id: string; name: string; district: string; status: string; orders_90d: number; billed_90d: number };
 type Ord = { id: string; dealer_id: string; status: string; total: number; order_source: string; created_at: string };
-type OL = { order_id: string; sku: string; units: number; dispatched_units: number };
+type OL = { order_id: string; sku: string; units: number; unit_price: number; dispatched_units: number };
 type St = { sku: string; batch_ref: string; on_hand: number };
 type Lv = { sku: string; reorder_level: number };
 type Dsp = { id: string; order_id: string; dealer_id: string; dispatched_at: string; vehicle: string | null; lr_no: string | null; doc_no: string | null; file_name: string | null; file_path: string | null };
-type Inv = { doc_no: string | null; file_name: string | null; file_path: string | null; id: string; dealer_id: string; order_id: string; issued_on: string; due_on: string; total: number; paid: number; status: string };
+type Inv = { doc_no: string | null; file_name: string | null; file_path: string | null; id: string; dealer_id: string; order_id: string; issued_on: string; due_on: string; total: number; paid: number; status: string; dealer_marked_on: string | null; dealer_marked_utr: string | null };
 
 function Inner({ me }: { me: string }) {
   const [d, setD] = useState<Dash | null>(null); const [dealers, setDealers] = useState<Dealer[]>([]);
@@ -23,10 +23,10 @@ function Inner({ me }: { me: string }) {
     setD(((await supabase.rpc("distributor_dashboard")).data as Dash) ?? null);
     const ds = ((await supabase.rpc("my_network")).data as Dealer[]) ?? []; setDealers(ds);
     setOrds(((await supabase.from("dealer_orders").select("id,dealer_id,status,total,order_source,created_at").order("created_at", { ascending: false }).limit(50)).data as Ord[]) ?? []);
-    setOls(((await supabase.from("dealer_order_lines").select("order_id,sku,units,dispatched_units").limit(500)).data as OL[]) ?? []);
+    setOls(((await supabase.from("dealer_order_lines").select("order_id,sku,units,unit_price,dispatched_units").limit(500)).data as OL[]) ?? []);
     setStock(((await supabase.from("distributor_stock").select("sku,batch_ref,on_hand").eq("distributor_id", me).order("sku")).data as St[]) ?? []);
     setLv(((await supabase.from("distributor_stock_levels").select("sku,reorder_level").eq("distributor_id", me)).data as Lv[]) ?? []);
-    setInvs(((await supabase.from("dealer_invoices").select("id,dealer_id,order_id,issued_on,due_on,total,paid,status,doc_no,file_name,file_path").order("issued_on", { ascending: false }).limit(100)).data as Inv[]) ?? []);
+    setInvs(((await supabase.from("dealer_invoices").select("id,dealer_id,order_id,issued_on,due_on,total,paid,status,doc_no,file_name,file_path,dealer_marked_on,dealer_marked_utr").order("issued_on", { ascending: false }).limit(100)).data as Inv[]) ?? []);
     setDsps(((await supabase.from("dealer_dispatches").select("id,order_id,dealer_id,dispatched_at,vehicle,lr_no,doc_no,file_name,file_path").order("dispatched_at", { ascending: false }).limit(100)).data as Dsp[]) ?? []);
   }, [me]);
   useEffect(() => { load(); }, [load]);
@@ -59,8 +59,13 @@ function Inner({ me }: { me: string }) {
   }
   const DOC_FIELDS = (what: string) => [{ name: "no", label: `Your ${what} number (as on your own document)` }, { name: "doc", label: `Your ${what} document (PDF or image, on your letterhead)`, type: "file" as const }];
   async function invoice(o: Ord) {
-    const f = await askForm(`Invoice for order ${o.id}`, DOC_FIELDS("invoice"), { ok: "Issue invoice", intro: "The system keeps the amounts. Upload the invoice you made in your own format, letterhead and branding; the dealer can open it." });
-    if (!f) return; const { data, error } = await supabase.rpc("issue_dealer_invoice", { oid: o.id }); if (error) return done(error);
+    const mine = ols.filter((l) => l.order_id === o.id);
+    const f = await askForm(`Invoice for order ${o.id}`, [
+      ...mine.map((l) => ({ name: "p_" + l.sku, label: `${l.sku}: price per unit ex GST (standard ${inr(l.unit_price)}; leave blank to keep it; cannot exceed MRP ÷ 1.18)`, value: "" })),
+      ...DOC_FIELDS("invoice")], { ok: "Issue invoice", intro: "The standard price is the dealer's landed price, the same as buying direct from EarthLabs. Based on the dealer's performance you may raise or lower it per product, but never above the MRP. Upload the invoice you made in your own format, letterhead and branding; the dealer can open it." });
+    if (!f) return;
+    const prices: Record<string, number> = {}; mine.forEach((l) => { const v = f["p_" + l.sku]; if (v && Number(v) > 0) prices[l.sku] = Number(v); });
+    const { data, error } = await supabase.rpc("issue_dealer_invoice", { oid: o.id, prices: Object.keys(prices).length ? prices : null }); if (error) return done(error);
     const e2 = await putDoc("invoice", data as string, o.dealer_id, f.no ?? ""); done(e2, `Invoice ${data} issued${dialogFiles.doc ? " with your document" : ""}`);
   }
   async function attachInv(i: Inv) { const f = await askForm(`Your invoice document for ${i.id}`, DOC_FIELDS("invoice").map((x) => (x.type === "file" ? { ...x, required: true } : x)), { ok: "Upload" }); if (!f) return; done(await putDoc("invoice", i.id, i.dealer_id, f.no ?? ""), "Invoice document uploaded"); }
@@ -125,8 +130,11 @@ function Inner({ me }: { me: string }) {
     <h2>Dispatch challans</h2><p className="sub">Each dispatch creates a challan record. Upload your own challan (your format and letterhead) against it; the dealer can open it.</p><div className="card"><table><thead><tr><th>Challan</th><th>Dealer</th><th>Order</th><th>Dispatched</th><th>Vehicle / LR</th><th>Your document</th><th></th></tr></thead><tbody>
       {dsps.map((d) => <tr key={d.id}><td>{d.id}{d.doc_no && <div className="mini">Your no. {d.doc_no}</div>}</td><td>{d.dealer_id}</td><td>{d.order_id}</td><td>{when(d.dispatched_at)}</td><td>{[d.vehicle, d.lr_no && `LR ${d.lr_no}`].filter(Boolean).join(" · ") || "—"}</td><td>{d.file_path ? <a href="#" onClick={(e) => { e.preventDefault(); openDoc(d.file_path); }}>{d.file_name ?? "Open"}</a> : "Not uploaded"}</td><td><button className="btn sm" onClick={() => attachCh(d)}>{d.file_path ? "Replace" : "Upload challan"}</button></td></tr>)}
       {dsps.length === 0 && <tr><td colSpan={7}>No dispatches yet.</td></tr>}</tbody></table></div>
+    <h2>Dealer-wise ledger</h2><p className="sub">What each dealer has been billed, what has come in, and what is still to be collected.</p><div className="card"><table><thead><tr><th>Dealer</th><th>Billed</th><th>Received</th><th>To collect</th><th>Overdue</th><th>Says paid</th></tr></thead><tbody>
+      {[...new Set(invs.map((i) => i.dealer_id))].map((dl) => { const x = invs.filter((i) => i.dealer_id === dl && i.status !== "Cancelled"); const billed = x.reduce((n, i) => n + Number(i.total), 0); const got = x.reduce((n, i) => n + Number(i.paid), 0); const over = x.filter((i) => i.status !== "Paid" && i.due_on < new Date().toISOString().slice(0, 10)).reduce((n, i) => n + Number(i.total) - Number(i.paid), 0); const claimed = x.filter((i) => i.dealer_marked_on && i.status !== "Paid").length; return <tr key={dl}><td>{dl}</td><td>{inr(billed)}</td><td>{inr(got)}</td><td><b>{inr(billed - got)}</b></td><td>{inr(over)}</td><td>{claimed ? `${claimed} invoice(s)` : "—"}</td></tr>; })}
+      {invs.length === 0 && <tr><td colSpan={6}>No dealer invoices yet.</td></tr>}</tbody></table></div>
     <h2>Dealer invoices and collections</h2><p className="sub">Create the invoice when you dispatch and send it to the dealer. Credit and payment terms are between you and your dealer; EarthLabs does not track them. Record what you receive, or send a reminder; the dealer is notified.</p><div className="card"><table><thead><tr><th>Invoice</th><th>Dealer</th><th>Order</th><th>Issued</th><th>Total</th><th>Paid</th><th>Status</th><th></th></tr></thead><tbody>
-      {invs.map((i) => <tr key={i.id}><td>{i.id}{i.doc_no && <div className="mini">Your no. {i.doc_no}</div>}{i.file_path ? <div className="mini"><a href="#" onClick={(e) => { e.preventDefault(); openDoc(i.file_path); }}>Open your document</a></div> : <div className="mini">No document uploaded</div>}</td><td>{i.dealer_id}</td><td>{i.order_id}</td><td>{when(i.issued_on)}</td><td>{inr(i.total)}</td><td>{inr(i.paid)}</td><td>{i.status}</td><td style={{ whiteSpace: "nowrap" }}>{i.status !== "Paid" && <><button className="btn sm" onClick={() => attachInv(i)}>{i.file_path ? "Replace document" : "Upload invoice"}</button> <button className="btn sm" onClick={() => receive(i)}>Record payment</button> <button className="btn sm" onClick={() => remind(i)}>Send reminder</button></>}</td></tr>)}
+      {invs.map((i) => <tr key={i.id}><td>{i.id}{i.doc_no && <div className="mini">Your no. {i.doc_no}</div>}{i.file_path ? <div className="mini"><a href="#" onClick={(e) => { e.preventDefault(); openDoc(i.file_path); }}>Open your document</a></div> : <div className="mini">No document uploaded</div>}</td><td>{i.dealer_id}</td><td>{i.order_id}</td><td>{when(i.issued_on)}</td><td>{inr(i.total)}</td><td>{inr(i.paid)}</td><td>{i.status}{i.dealer_marked_on && i.status !== "Paid" && <div className="mini">Dealer says paid{i.dealer_marked_utr ? ` (${i.dealer_marked_utr})` : ""}: confirm</div>}</td><td style={{ whiteSpace: "nowrap" }}>{i.status !== "Paid" && <><button className="btn sm" onClick={() => attachInv(i)}>{i.file_path ? "Replace document" : "Upload invoice"}</button> <button className="btn sm" onClick={() => receive(i)}>Record payment</button> <button className="btn sm" onClick={() => remind(i)}>Send reminder</button></>}</td></tr>)}
       {invs.length === 0 && <tr><td colSpan={8}>No dealer invoices yet.</td></tr>}</tbody></table></div></>);
 }
 export default function Page() { return <Shell page="distributor">{(p) => (p.role === "distributor" && p.partner_id ? <Inner me={p.partner_id} /> : <Msg>This screen is for distributors.</Msg>)}</Shell>; }

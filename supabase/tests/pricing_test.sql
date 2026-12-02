@@ -64,4 +64,61 @@ do $$ begin assert (select status from dealer_invoices where id = current_settin
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2'); set role authenticated;
 select pg_temp.fails(format($q$select dealer_mark_paid(%L)$q$, current_setting('t.i_std')), 'not yours');
 reset role;
+-- 4) Dealer-distributor documents: private to the two parties, in the issuer's brand.
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c1'); set role authenticated;
+select set_branding('ELP-DST-0090', '{"legal_name":"Rajkot Distributor","color":"#AA3300"}'::jsonb);
+select pg_temp.fails($q$select set_branding('ELP-DST-0090', '{"color":"red"}'::jsonb)$q$, 'Brand colour');
+reset role;
+do $$ begin assert (select color from issuer_branding where owner_id = 'ELP-DST-0090') = '#AA3300', 'colour saved'; end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5'); set role authenticated;
+select dealer_trade_doc('dinvoice', current_setting('t.i_low')) as dj \gset
+select set_config('t.dj', :'dj', false);
+select dealer_trade_doc('dpo', current_setting('t.o1')) as pj \gset
+select set_config('t.pj', :'pj', false);
+reset role;
+do $$ declare j jsonb := current_setting('t.dj')::jsonb; begin
+  assert j->'partner_brand'->>'color' = '#AA3300', 'the invoice carries the distributor brand colour';
+  assert j->'partner'->>'id' = 'ELP-DST-0090' and j->'counterparty'->>'id' = 'ELP-DLR-0093', 'issuer is the distributor, buyer the dealer';
+  assert jsonb_array_length(j->'lines') = 1, 'invoice lines';
+  assert (j->'doc'->>'total')::numeric = (select total from dealer_invoices where id = current_setting('t.i_low')), 'total matches';
+  assert (current_setting('t.pj')::jsonb)->'partner'->>'id' = 'ELP-DLR-0093', 'the PO is issued by the dealer';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2'); set role authenticated;
+select pg_temp.fails(format($q$select dealer_trade_doc('dinvoice', %L)$q$, current_setting('t.i_low')), 'not found');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
+select pg_temp.fails(format($q$select dealer_trade_doc('dinvoice', %L)$q$, current_setting('t.i_low')), 'Sign in first|not found');
+reset role;
+-- 5) Dealer weekly stock update
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5'); set role authenticated;
+select submit_dealer_stock_report('[{"sku":"S1","sold":7,"on_hand":13}]'::jsonb);
+select submit_dealer_stock_report('[{"sku":"S1","sold":9,"on_hand":11}]'::jsonb);
+select pg_temp.fails($q$select submit_dealer_stock_report('[{"sku":"S1","sold":-1,"on_hand":1}]'::jsonb)$q$, 'negative');
+select pg_temp.fails($q$select submit_dealer_stock_report('[{"sku":"NOPE","sold":1,"on_hand":1}]'::jsonb)$q$, 'not available');
+reset role;
+do $$ begin
+  assert (select count(*) from dealer_stock_reports where dealer_id = 'ELP-DLR-0093') = 1 and (select sold_units from dealer_stock_reports where dealer_id = 'ELP-DLR-0093') = 9, 'the week is updated, not duplicated';
+  assert (select count(*) from notifications where user_id = '00000000-0000-0000-0000-0000000000c1' and title like 'Weekly stock update%') = 2, 'the distributor is told';
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c1'); set role authenticated;
+do $$ begin assert (select count(*) from dealer_stock_reports) = 1, 'the linked distributor sees it'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c2'); set role authenticated;
+do $$ begin assert (select count(*) from dealer_stock_reports) = 0, 'another dealer does not'; end $$;
+select pg_temp.fails($q$select submit_dealer_stock_report('[{"sku":"S1","sold":1,"on_hand":1}]'::jsonb, current_date + 30)$q$, 'within the last|dealer');
+reset role;
+-- 6) Distributor weekly stock update, and company visibility
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c1'); set role authenticated;
+select submit_distributor_stock_report('[{"sku":"S1","sold":20,"on_hand":50}]'::jsonb);
+select submit_distributor_stock_report('[{"sku":"S1","sold":25,"on_hand":45}]'::jsonb);
+select pg_temp.fails($q$select submit_dealer_stock_report('[{"sku":"S1","sold":1,"on_hand":1}]'::jsonb)$q$, 'Only a dealer');
+reset role;
+do $$ begin assert (select count(*) from distributor_stock_reports) = 1 and (select sold_units from distributor_stock_reports) = 25, 'distributor week updated, not duplicated'; end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5'); set role authenticated;
+select pg_temp.fails($q$select submit_distributor_stock_report('[{"sku":"S1","sold":1,"on_hand":1}]'::jsonb)$q$, 'Only a distributor');
+do $$ begin assert (select count(*) from distributor_stock_reports) = 0, 'a dealer cannot read distributor reports'; end $$;
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-000000000001'); set role authenticated;
+do $$ begin assert (select count(*) from distributor_stock_reports) = 1 and (select count(*) from dealer_stock_reports) = 1, 'EarthLabs staff see both reports'; end $$;
+reset role;
 select 'PRICING TESTS PASSED';

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Shell from "@/components/Shell";
 import TradeDoc from "@/components/TradeDoc";
 import PoStatusBar from "@/components/PoStatusBar";
+import PoPayments from "@/components/PoPayments";
 import { supabase } from "@/lib/supabase";
 import { Msg } from "@/components/ui";
 import type { Doc } from "@/lib/tradeDoc";
@@ -23,6 +24,6 @@ function Inner() {
     });
   }, []);
   return (<>{err && <Msg kind="bad">{err}</Msg>}{!d && !err && <div className="card">Loading document…</div>}
-    {d && <><p className="no-print"><button className="btn pri" onClick={() => window.print()}>Print or save as PDF</button> <button className="btn" onClick={() => history.back()}>Back</button></p>{d.kind === "rpo" && <PoStatusBar roId={String(d.doc.order_id)} />}<TradeDoc d={d} /></>}</>);
+    {d && <><p className="no-print"><button className="btn pri" onClick={() => window.print()}>Print or save as PDF</button> <button className="btn" onClick={() => history.back()}>Back</button></p>{d.kind === "rpo" && <><PoStatusBar roId={String(d.doc.order_id)} /><PoPayments roId={String(d.doc.order_id)} /></>}<TradeDoc d={d} /></>}</>);
 }
 export default function Page() { return <Shell page="doc">{() => <Inner />}</Shell>; }

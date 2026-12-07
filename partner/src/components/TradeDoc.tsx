@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { inr } from "@/lib/orders";
 import { docTitle, gstPct, isIntra, isVendorDoc, issuerIsPartner, numberLabel, rupeesInWords, verifiable, type Brand, type Doc } from "@/lib/tradeDoc";
 import { qrSvg, verifyDocUrl } from "@/lib/qr";
+import CorporatePO from "@/components/CorporatePO";
 
 const n = (v: unknown) => Number(v ?? 0);
 const dt = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -54,6 +55,7 @@ export default function TradeDoc({ d }: { d: Doc }) {
       k === "invoice" ? (d.credit_days > 0 ? `Payment due ${d.credit_days} days from the invoice date.` : "Payment received before dispatch under pay-and-carry unless a balance is shown.") : "Payment terms, delivery timeline and freight as mutually agreed."];
   noteLines.push(SIGN_LINE);
   const cols = vendorDoc ? (dispatchNote ? 4 : fullPo ? 8 : 6) : challan ? 5 : intra ? 10 : 9;
+  if (fullPo) return <CorporatePO d={d} logo={issuer.logo || undefined} />;
   return (
     <article className="tdoc" aria-label={title}>
       <div className="tdoc-bar" />
